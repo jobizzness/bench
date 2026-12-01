@@ -161,8 +161,8 @@ export function Composer({
               type="button"
               className="composer-attach-btn"
               onClick={() => fileInputRef.current?.click()}
-              disabled={disabled}
-              title={canUpload() ? "Attach files" : "Attach images"}
+              disabled={disabled || !canUpload()}
+              title={canUpload() ? "Attach files" : "Sign in to Bench to attach files"}
             >
               <svg
                 width="18"
@@ -174,7 +174,7 @@ export function Composer({
                 strokeLinecap="round"
                 strokeLinejoin="round"
                 role="img"
-                aria-label={canUpload() ? "Attach files" : "Attach images"}
+                aria-label={canUpload() ? "Attach files" : "Sign in to Bench to attach files"}
               >
                 <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
                 <circle cx="9" cy="9" r="2" />

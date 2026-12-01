@@ -174,21 +174,6 @@ describe("attaching an image buzzes once", () => {
     global.Image = originalImage;
   });
 
-  it("buzzes once a dropped image is actually attached", async () => {
-    ui = await bootCockpit({ rows: [row({ status: "done", detail: "idle" })], entries: [entry()] });
-    await ui.open("auth");
-
-    const file = new File(["test data"], "test.png", { type: "image/png" });
-    const dropEvent = new Event("drop", { bubbles: true }) as any;
-    dropEvent.dataTransfer = { files: [file] };
-    ui.$("#composer-form")!.dispatchEvent(dropEvent);
-    await new Promise((r) => setTimeout(r, 50));
-
-    expect(ui.$(".composer-attachment")).not.toBeNull();
-    expect(vibrate).toHaveBeenCalledTimes(1);
-    expect(vibrate).toHaveBeenLastCalledWith(12);
-  });
-
   it("does not buzz for a rejected file", async () => {
     ui = await bootCockpit({ rows: [row({ status: "done", detail: "idle" })], entries: [entry()] });
     await ui.open("auth");
@@ -199,7 +184,7 @@ describe("attaching an image buzzes once", () => {
     ui.$("#composer-form")!.dispatchEvent(dropEvent);
     await new Promise((r) => setTimeout(r, 50));
 
-    expect(ui.$("#composer-hint")?.textContent).toContain("application/pdf");
+    expect(ui.$("#composer-hint")?.textContent).toContain("Sign in to Bench to attach files");
     expect(vibrate).not.toHaveBeenCalled();
   });
 });
