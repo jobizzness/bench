@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import type { Attachment } from "../../shared/types.js";
+import type { Attachment, FileRef } from "../../shared/types.js";
+import { FileChips } from "./FileChips.js";
 import type { References } from "../markdown.js";
 import { Markdown } from "./Markdown.js";
 
@@ -20,6 +21,8 @@ export interface PendingMessage {
   sessionId: string;
   text: string;
   images: Attachment[];
+  /** Files already in Firebase Storage, by link. */
+  files?: FileRef[];
   at: string;
 }
 
@@ -49,6 +52,7 @@ export function PendingEntry({ message, refs }: { message: PendingMessage; refs?
     <div className={`entry user pending-entry${arrived ? " arrived" : ""}`}>
       <div className="who">you<span className="when">sending…</span></div>
       <Markdown className="bubble" text={message.text} refs={refs} />
+      {message.files && message.files.length > 0 && <FileChips files={message.files} />}
       {message.images.length > 0 && (
         <div className="entry-attachments">
           {message.images.map((image, i) => (

@@ -210,6 +210,14 @@ export interface Attachment {
   data: string;
 }
 
+/** A file uploaded to Firebase Storage and attached by its link. */
+export interface FileRef {
+  name: string;
+  url: string;
+  size: number;
+  contentType: string;
+}
+
 /** A stored image, as the thread records it. The bytes are on disk. */
 export interface AttachmentRef {
   /** The file's name within the session's images directory. */
@@ -254,6 +262,9 @@ export interface ThreadEntryInput {
   replySeq?: number;
   /** Images the developer attached to this prompt, by reference. */
   images?: AttachmentRef[];
+  /** Files attached through Firebase Storage: the link, as shown in the
+   * thread. The daemon's own copy is named in the prompt, not here. */
+  files?: FileRef[];
 }
 
 export interface ThreadEntry extends ThreadEntryInput {

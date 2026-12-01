@@ -6,6 +6,7 @@ import { Markdown } from "./Markdown.js";
 import type { References } from "../markdown.js";
 import { useArrival } from "./useArrival.js";
 import { CopyMessage } from "./CopyMessage.js";
+import { FileChips } from "./FileChips.js";
 import { senderName, senderOf, DEVELOPER } from "../../shared/sender.js";
 import { labelColour, senderColour } from "../sender-colour.js";
 
@@ -92,7 +93,9 @@ export function ThreadEntry({
         : (
           <>
             <Markdown className="bubble" text={entry.body} refs={refs} />
-            {entry.images && entry.images.length > 0 && (
+            {entry.files && entry.files.length > 0 && <FileChips files={entry.files} />}
+            {/* Images that came as files are already drawn as file chips. */}
+            {!entry.files?.length && entry.images && entry.images.length > 0 && (
               <div className="entry-attachments">
                 {entry.images.map((img, i) => (
                   <div key={i} className="entry-attachment">

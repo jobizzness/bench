@@ -103,12 +103,16 @@ export function App() {
   const [text, setText] = useState("");
   const {
     attachments,
+    uploads,
+    files,
+    uploading,
+    removeUpload,
     error: attachmentError,
     addFiles,
     removeAttachment,
     clearAttachments,
     restoreIfEmpty: restoreAttachmentsIfEmpty,
-  } = useAttachments();
+  } = useAttachments(selectedId);
   // A plain message on screen before the daemon has answered for it - see
   // `submit()` below (#86). Keyed locally, never by a real `seq`, and one
   // list across every specialist rather than one per row - `pendingForRow`
@@ -300,7 +304,8 @@ export function App() {
       // (DecisionSheet.tsx's own `send`) - fired now, at the tap, not after
       // the round trip, which is exactly the gap #95 closes.
       tap();
-      const res = await postJson(`/api/sessions/${row.id}/answer`, { optionId: choice, text: said, images: attachments });
+      if (uploading) { setError("Wait for the files to finish uploading."); return; }
+      const res = await postJson(`/api/sessions/${row.id}/answer`, { optionId: choice, text: said, images: attachments, files });
       if (!res.ok) {
         setError((await res.json()).error ?? "could not send");
         failSend();
@@ -315,7 +320,8 @@ export function App() {
       return;
     }
 
-    if (said === "" && attachments.length === 0) return;
+    if (said === "" && attachments.length === 0 && files.length === 0) return;
+    if (uploading) { setError("Wait for the files to finish uploading."); return; }
 
     // Optimistic (#86): the whole of "takes too long" was two round trips -
     // the POST, then a full thread refetch - before anything on screen
@@ -331,11 +337,13 @@ export function App() {
     const messageId = randomId();
     const sentText = said;
     const sentImages = attachments;
+    const sentUploads = uploads;
+    const sentFiles = files;
     setText("");
     clearAttachments();
     setPending((current) => [
       ...current,
-      { id, sessionId: row.id, text: sentText, images: sentImages, at: new Date().toISOString() },
+      { id, sessionId: row.id, text: sentText, images: sentImages, files: sentFiles, at: new Date().toISOString() },
     ]);
     setSendState("sending");
     // Acknowledges the tap itself, same as the decision sheet's answer
@@ -362,7 +370,7 @@ export function App() {
       // `attachments.length` check would be wrong here.
       setPending((current) => current.filter((p) => p.id !== id));
       setText((current) => (current.trim() === "" ? sentText : current));
-      restoreAttachmentsIfEmpty(sentImages);
+      restoreAttachmentsIfEmpty(sentImages, sentUploads);
       setError(message);
       failSend();
       // A failure must not feel like the send it is not - see haptics.ts.
@@ -371,7 +379,7 @@ export function App() {
 
     let res: Response;
     try {
-      res = await postJson(`/api/sessions/${row.id}/message`, { text: sentText, images: sentImages, messageId });
+      res = await postJson(`/api/sessions/${row.id}/message`, { text: sentText, images: sentImages, files: sentFiles, messageId });
     } catch {
       giveUp("Didn't send. Check the connection and try again.");
       return;
@@ -630,6 +638,8 @@ export function App() {
               onChangeModel={() => setModelOpen(true)}
               project={row?.project}
               attachments={attachments}
+              uploads={uploads}
+              removeUpload={removeUpload}
               addFiles={addFiles}
               removeAttachment={removeAttachment}
               attachmentError={attachmentError}
