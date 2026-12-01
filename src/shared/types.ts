@@ -210,12 +210,18 @@ export interface Attachment {
   data: string;
 }
 
-/** A file uploaded to Firebase Storage and attached by its link. */
+/** A file uploaded to Firebase Storage. Scoped to its owner: the message
+ * carries the object's path, never a shareable link, and every read of it -
+ * the daemon's download, the cockpit's preview - is signed in as that user
+ * and passes storage.rules. */
 export interface FileRef {
   name: string;
-  url: string;
+  /** users/<uid>/attachments/<tab>/<random>/<name> */
+  path: string;
   size: number;
   contentType: string;
+  /** Only on entries written before files were scoped: a token link. */
+  url?: string;
 }
 
 /** A stored image, as the thread records it. The bytes are on disk. */

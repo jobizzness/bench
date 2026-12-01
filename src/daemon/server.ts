@@ -1,4 +1,4 @@
-import { fetchFiles, filesNote, readFiles } from "./files.js";
+import { fetchFiles, filesNote, readFiles, type StorageAuth } from "./files.js";
 import { createServer as createHttpServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from "node:http";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -231,12 +231,13 @@ async function acceptAttachments(
 async function acceptFiles(
   body: any,
   session: { reportsDir: string; model: string },
+  auth: StorageAuth | null,
 ): Promise<{ refs: FileRef[]; note: string; images: StoredAttachment[] } | { error: string }> {
   if (body === OVERSIZED) return { refs: [], note: "", images: [] };
   const refs = readFiles(body?.files);
-  if (refs === null) return { error: "files is malformed - at most 10, each a Bench Storage link under 25 MB" };
+  if (refs === null) return { error: "files is malformed - at most 10, each a path in your Bench attachments under 25 MB" };
   if (refs.length === 0) return { refs, note: "", images: [] };
-  const { fetched, images } = await fetchFiles(refs, session.reportsDir);
+  const { fetched, images } = await fetchFiles(refs, session.reportsDir, auth);
   const stored = isProxied(session.model) ? [] : await storeAttachments(session.reportsDir, images);
   return { refs, note: filesNote(fetched), images: stored };
 }
@@ -1026,7 +1027,7 @@ export function createServer(opts: {
 
       const attached = await acceptAttachments(body, session);
       if ("error" in attached) { json(res, 400, { error: attached.error }); return; }
-      const files = await acceptFiles(body, session);
+      const files = await acceptFiles(body, session, remote.storageAuth?.() ?? null);
       if ("error" in files) { json(res, 400, { error: files.error }); return; }
       attached.images.push(...files.images);
 
@@ -1248,7 +1249,7 @@ export function createServer(opts: {
       // so replying to one takes images on the same terms as a plain message.
       const attached = await acceptAttachments(body, answering);
       if ("error" in attached) { json(res, 400, { error: attached.error }); return; }
-      const files = await acceptFiles(body, answering);
+      const files = await acceptFiles(body, answering, remote.storageAuth?.() ?? null);
       if ("error" in files) { json(res, 400, { error: files.error }); return; }
       attached.images.push(...files.images);
 

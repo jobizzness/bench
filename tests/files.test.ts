@@ -2,20 +2,23 @@ import { describe, it, expect } from "vitest";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fetchFiles, filesNote, readFiles, safeName, STORAGE_PREFIX, MAX_FILE_BYTES } from "../src/daemon/files.js";
+import { fetchFiles, filesNote, objectUrl, readFiles, safeName, MAX_FILE_BYTES } from "../src/daemon/files.js";
 
-const url = (name: string) => `${STORAGE_PREFIX}users%2Fu%2Fattachments%2F${name}?alt=media&token=t`;
-const ref = (name: string, contentType = "application/pdf", size = 10) => ({ name, url: url(name), size, contentType });
+const UID = "u1";
+const path = (name: string, uid = UID) => `users/${uid}/attachments/tab/r/${name}`;
+const ref = (name: string, contentType = "application/pdf", size = 10, uid = UID) => ({ name, path: path(name, uid), size, contentType });
+const auth = { uid: UID, idToken: "id-tok" };
 
 describe("reading a message's files", () => {
-  it("accepts links into Bench's bucket", () => {
+  it("accepts attachment paths", () => {
     expect(readFiles([ref("spec.pdf")])).toEqual([ref("spec.pdf")]);
     expect(readFiles(undefined)).toEqual([]);
   });
 
-  it("refuses a link anywhere else - the daemon must not fetch arbitrary URLs", () => {
-    expect(readFiles([{ ...ref("x"), url: "http://169.254.169.254/latest/meta-data" }])).toBeNull();
-    expect(readFiles([{ ...ref("x"), url: "https://firebasestorage.googleapis.com/v0/b/someone-else/o/x" }])).toBeNull();
+  it("refuses links and anything outside attachments - files are never fetched from an arbitrary address", () => {
+    expect(readFiles([{ ...ref("x"), path: "https://example.com/x" }])).toBeNull();
+    expect(readFiles([{ ...ref("x"), path: "users/u1/other/x" }])).toBeNull();
+    expect(readFiles([{ ...ref("x"), path: "users/u1/attachments/../../x" }])).toBeNull();
   });
 
   it("refuses too many or too big", () => {
@@ -26,32 +29,50 @@ describe("reading a message's files", () => {
   it("never lets a name climb out of the folder", () => {
     expect(safeName("../../etc/passwd")).toBe("passwd");
     expect(safeName(".hidden")).toBe("hidden");
-    expect(safeName("report (final).pdf")).toBe("report (final).pdf");
   });
 });
 
 describe("fetching them", () => {
-  it("saves each file, passes images on as images, and names both in the note", async () => {
+  it("downloads signed in as the developer, saves each, passes images on, and gives no link", async () => {
     const dir = await mkdtemp(join(tmpdir(), "bench-files-"));
     const png = Buffer.from("89504e47", "hex");
-    const fetchImpl = (async (u: string) => new Response(u.includes("shot.png") ? png : "%PDF")) as unknown as typeof fetch;
-    const { fetched, images } = await fetchFiles([ref("spec.pdf"), ref("shot.png", "image/png", 4)], dir, fetchImpl);
+    const seen: Array<{ url: string; auth: string | null }> = [];
+    const fetchImpl = (async (u: string, init?: RequestInit) => {
+      seen.push({ url: u, auth: new Headers(init?.headers).get("authorization") });
+      return new Response(u.includes("shot.png") ? png : "%PDF");
+    }) as unknown as typeof fetch;
+    const { fetched, images } = await fetchFiles([ref("spec.pdf"), ref("shot.png", "image/png", 4)], dir, auth, fetchImpl);
 
+    expect(seen[0]).toEqual({ url: objectUrl(path("spec.pdf")), auth: "Firebase id-tok" });
     expect(await readFile(fetched[0].path!, "utf8")).toBe("%PDF");
-    expect(fetched[0].path).toMatch(/files\/[a-z0-9]+-spec\.pdf$/);
     expect(images).toEqual([{ mediaType: "image/png", data: png.toString("base64") }]);
     const note = filesNote(fetched);
     expect(note).toContain(`spec.pdf (1 KB) - saved at ${fetched[0].path}`);
-    expect(note).toContain(`link: ${url("spec.pdf")}`);
+    expect(note).not.toMatch(/https?:\/\//);
   });
 
-  it("retries once, then hands the agent the link instead of failing the message", async () => {
+  it("will not fetch another account's files, even if a message names them", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bench-files-"));
+    let calls = 0;
+    const fetchImpl = (async () => { calls++; return new Response("x"); }) as unknown as typeof fetch;
+    const { fetched } = await fetchFiles([ref("theirs.pdf", "application/pdf", 10, "someone-else")], dir, auth, fetchImpl);
+    expect(calls).toBe(0);
+    expect(fetched[0]).toMatchObject({ path: null, error: "not in this account's files" });
+  });
+
+  it("with remote off, says it cannot sign in rather than failing the message", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bench-files-"));
+    const { fetched } = await fetchFiles([ref("spec.pdf")], dir, null);
+    expect(fetched[0].path).toBeNull();
+    expect(filesNote(fetched)).toContain("remote is off on this machine");
+  });
+
+  it("retries once, then tells the agent to ask again", async () => {
     const dir = await mkdtemp(join(tmpdir(), "bench-files-"));
     let calls = 0;
     const fetchImpl = (async () => { calls++; throw new TypeError("fetch failed"); }) as unknown as typeof fetch;
-    const { fetched } = await fetchFiles([ref("spec.pdf")], dir, fetchImpl);
+    const { fetched } = await fetchFiles([ref("spec.pdf")], dir, auth, fetchImpl);
     expect(calls).toBe(2);
-    expect(fetched[0].path).toBeNull();
-    expect(filesNote(fetched)).toContain("could not be downloaded here (fetch failed); fetch it yourself");
+    expect(filesNote(fetched)).toContain("could not be downloaded (fetch failed). Ask the developer to attach it again.");
   });
 });

@@ -28,6 +28,9 @@ const RESUME_RETRY_MS = 30_000;
 
 export interface RemoteControllerLike {
   state(): RemoteState;
+  /** Who this daemon is signed in as, and a current ID token - so it can read
+   * the developer's own Storage files as them. Null with remote off. */
+  storageAuth?(): { uid: string; idToken: string } | null;
   connect(refreshToken: string, uid: string, email?: string): Promise<RemoteState>;
   disconnect(): Promise<RemoteState>;
   renameMachine(name: string): Promise<RemoteState>;
@@ -179,6 +182,11 @@ export class RemoteController implements RemoteControllerLike {
         process.stderr.write(`bench: could not send a push notification for ${row.label}: ${String(error)}\n`);
       });
     }
+  }
+
+  storageAuth(): { uid: string; idToken: string } | null {
+    const idToken = this.refresher?.idToken() ?? null;
+    return this.identity && idToken ? { uid: this.identity.uid, idToken } : null;
   }
 
   async disconnect(): Promise<RemoteState> {
