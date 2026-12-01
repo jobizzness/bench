@@ -7,6 +7,8 @@ import { SpendPopover } from "./SpendPopover.js";
 import { SendMark } from "./SendMark.js";
 import { useAutoGrow } from "./useAutoGrow.js";
 import type { Attachment } from "../../shared/types.js";
+import type { Upload } from "./useAttachments.js";
+import { canUpload } from "../storage-upload.js";
 
 /**
  * The one input, and the button that says what sending will do.
@@ -24,6 +26,7 @@ export function Composer({
   text, setText, onSubmit, disabled, placeholder, hint, optionCount, send, inputRef, error,
   model, answeredBy, onChangeModel, project,
   attachments = [], addFiles = async () => {}, removeAttachment = () => {}, attachmentError = null,
+  uploads = [], removeUpload = () => {},
   sendState = "idle",
   burstLevel = 0,
 }: {
@@ -53,6 +56,9 @@ export function Composer({
    * report this piece of work rather than the whole bench. Absent when none is
    * selected. */
   project?: string;
+  /** Files going to, or already in, Firebase Storage. */
+  uploads?: Upload[];
+  removeUpload?: (id: string) => void;
   /** Attached images to display as thumbnails and submit. */
   attachments?: Attachment[];
   /** Handler to process and attach files (paste, drag & drop, browse). */
@@ -111,6 +117,19 @@ export function Composer({
             Done
           </button>
         </div>
+        {uploads.length > 0 && (
+          <div className="composer-files">
+            {uploads.map((u) => (
+              <div key={u.id} className={`composer-file${u.ref ? " done" : ""}`} title={u.name}>
+                {u.preview ? <img src={u.preview} alt="" /> : <span className="composer-file-icon" aria-hidden="true">▤</span>}
+                <span className="composer-file-name">{u.name}</span>
+                <span className="composer-file-state">{u.ref ? "✓" : `${Math.round(u.progress * 100)}%`}</span>
+                <button type="button" className="remove" onClick={() => removeUpload(u.id)} title="Remove">×</button>
+                {!u.ref && <span className="composer-file-bar" style={{ width: `${Math.round(u.progress * 100)}%` }} />}
+              </div>
+            ))}
+          </div>
+        )}
         {attachments.length > 0 && (
           <div className="composer-attachments">
             {attachments.map((att, index) => (
@@ -143,7 +162,7 @@ export function Composer({
               className="composer-attach-btn"
               onClick={() => fileInputRef.current?.click()}
               disabled={disabled}
-              title="Attach images"
+              title={canUpload() ? "Attach files" : "Attach images"}
             >
               <svg
                 width="18"
@@ -155,7 +174,7 @@ export function Composer({
                 strokeLinecap="round"
                 strokeLinejoin="round"
                 role="img"
-                aria-label="Attach images"
+                aria-label={canUpload() ? "Attach files" : "Attach images"}
               >
                 <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
                 <circle cx="9" cy="9" r="2" />
@@ -167,7 +186,9 @@ export function Composer({
               ref={fileInputRef}
               style={{ display: "none" }}
               multiple
-              accept="image/png,image/jpeg,image/gif,image/webp"
+              // Signed in, anything goes, through Firebase Storage
+              // (storage-upload.ts); signed out, only what can ride inline.
+              accept={canUpload() ? undefined : "image/png,image/jpeg,image/gif,image/webp"}
               disabled={disabled}
               onChange={(event) => {
                 if (event.target.files) {

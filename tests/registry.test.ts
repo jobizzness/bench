@@ -2666,3 +2666,20 @@ describe("closing a tab a specialist opened", () => {
     expect(thread).not.toContain("warm-fix crashed");
   });
 });
+
+describe("a message with files attached through Storage", () => {
+  it("keeps the links in the thread and tells the agent where each copy is", async () => {
+    const { project, registry } = await setupForCreate(ECHO_CLI);
+    const id = await registry.create({ project, label: "solo", model: "opus" });
+    const refs = [{ name: "spec.pdf", url: "https://firebasestorage.googleapis.com/v0/b/bench-cockpit.firebasestorage.app/o/x", size: 10, contentType: "application/pdf" }];
+    registry.send(id, "read this", undefined, [], undefined, undefined, { refs, note: "[attached files]\n- spec.pdf - saved at /tmp/x/spec.pdf" });
+    const path = registry.get(id)!.threadPath;
+    const lines = () => { try { return readFileSync(path, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
+    const reply = await waitFor(() => lines().find((e) => e.kind === "reply") ?? null, "the reply");
+    const sent = lines().find((e) => e.kind === "user");
+    expect(sent.body).toBe("read this");
+    expect(sent.files).toEqual(refs);
+    expect(reply.body).toContain("[attached files]");
+    expect(reply.body).toContain("saved at /tmp/x/spec.pdf");
+  });
+});

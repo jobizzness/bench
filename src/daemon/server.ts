@@ -1,3 +1,4 @@
+import { fetchFiles, filesNote, readFiles } from "./files.js";
 import { createServer as createHttpServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from "node:http";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -34,7 +35,7 @@ import { antigravityModels } from "./antigravity-models.js";
 import { cockpitOrigins, isLoopback } from "./urls.js";
 import type { RemoteControllerLike } from "./remote/controller.js";
 import { REMOTE_OFF as REMOTE_OFF_STATE } from "../shared/remote.js";
-import type { EditEvent, IntakeAnswer, MessageSender, RosterRow, StoredAttachment } from "../shared/types.js";
+import type { EditEvent, FileRef, IntakeAnswer, MessageSender, RosterRow, StoredAttachment } from "../shared/types.js";
 import type { SelfUpdateStatus } from "../shared/self-update.js";
 import { runSelfUpdate, type UpdateResult } from "./self-update-run.js";
 import { askForRestart } from "../cli/restart.js";
@@ -87,6 +88,7 @@ export interface SessionRegistryLike {
    * message was a repeat and nothing was queued for it (#160). */
   send(
     id: string, text: string, from?: string, images?: StoredAttachment[], messageId?: string, as?: MessageSender,
+    files?: { refs: FileRef[]; note: string },
   ): boolean;
   /** A message one specialist sent another, copied into the sender's own
    * thread. Optional so test doubles that never relay can leave it out. */
@@ -218,6 +220,25 @@ async function acceptAttachments(
   if (problem) return { error: problem };
 
   return { images: await storeAttachments(session.reportsDir, images) };
+}
+
+/**
+ * Files attached through Firebase Storage (see files.ts): fetched into the
+ * specialist's own folder before the turn starts, images among them also
+ * handed to the model as images - except on a proxied model, which cannot
+ * take images; it still gets every file on disk and by link.
+ */
+async function acceptFiles(
+  body: any,
+  session: { reportsDir: string; model: string },
+): Promise<{ refs: FileRef[]; note: string; images: StoredAttachment[] } | { error: string }> {
+  if (body === OVERSIZED) return { refs: [], note: "", images: [] };
+  const refs = readFiles(body?.files);
+  if (refs === null) return { error: "files is malformed - at most 10, each a Bench Storage link under 25 MB" };
+  if (refs.length === 0) return { refs, note: "", images: [] };
+  const { fetched, images } = await fetchFiles(refs, session.reportsDir);
+  const stored = isProxied(session.model) ? [] : await storeAttachments(session.reportsDir, images);
+  return { refs, note: filesNote(fetched), images: stored };
 }
 
 /** Turns the developer's choice into the message the agent receives. */
@@ -1005,11 +1026,14 @@ export function createServer(opts: {
 
       const attached = await acceptAttachments(body, session);
       if ("error" in attached) { json(res, 400, { error: attached.error }); return; }
+      const files = await acceptFiles(body, session);
+      if ("error" in files) { json(res, 400, { error: files.error }); return; }
+      attached.images.push(...files.images);
 
       // A screenshot on its own is a whole message - "look at this" is what
       // the picture is for. Only an empty message with nothing attached is
       // the mistake this ever meant to catch.
-      if (text === "" && attached.images.length === 0) {
+      if (text === "" && attached.images.length === 0 && files.refs.length === 0) {
         json(res, 400, { error: "text is required" });
         return;
       }
@@ -1030,7 +1054,7 @@ export function createServer(opts: {
       const from = typeof body.from === "string" && body.from !== "" ? body.from : undefined;
       const messageId = typeof body.messageId === "string" && body.messageId !== "" ? body.messageId : undefined;
 
-      const duplicate = registry.send(message[1], text, from, attached.images, messageId);
+      const duplicate = registry.send(message[1], text, from, attached.images, messageId, undefined, files);
       if (!duplicate && from !== undefined) registry.recordSent?.(from, message[1], text);
 
       // #160: 126 of 289 deliveries in one transcript were duplicates, in
@@ -1224,16 +1248,19 @@ export function createServer(opts: {
       // so replying to one takes images on the same terms as a plain message.
       const attached = await acceptAttachments(body, answering);
       if ("error" in attached) { json(res, 400, { error: attached.error }); return; }
+      const files = await acceptFiles(body, answering);
+      if ("error" in files) { json(res, 400, { error: files.error }); return; }
+      attached.images.push(...files.images);
 
       // An intake answers many questions at once; the single-option shape is
       // still what a plain spec_approval or completion sends back.
       if (body.answers !== undefined) {
         const answers = readIntakeAnswers(body.answers);
         if (!answers) { json(res, 400, { error: "answers is malformed" }); return; }
-        registry.send(answer[1], formatIntake(answers, body.text), undefined, attached.images);
+        registry.send(answer[1], formatIntake(answers, body.text), undefined, attached.images, undefined, undefined, files);
       } else {
         registry.send(
-          answer[1], formatAnswer(body.optionId, body.text), undefined, attached.images,
+          answer[1], formatAnswer(body.optionId, body.text), undefined, attached.images, undefined, undefined, files,
         );
       }
       json(res, 200, { ok: true });

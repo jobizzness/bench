@@ -1,6 +1,19 @@
 import { useState } from "react";
 import { tap } from "../haptics.js";
-import type { Attachment } from "../../shared/types.js";
+import type { Attachment, FileRef } from "../../shared/types.js";
+import { canUpload, MAX_UPLOAD_COUNT, uploadFile } from "../storage-upload.js";
+
+/** A file on its way to Firebase Storage, or there. */
+export interface Upload {
+  id: string;
+  name: string;
+  /** 0-1 while uploading. */
+  progress: number;
+  /** Set once it is up: what the message carries. */
+  ref?: FileRef;
+  /** A local preview for images, so the chip shows what was attached. */
+  preview?: string;
+}
 
 const MAX_IMAGE_COUNT = 8;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB decoded
@@ -93,13 +106,42 @@ function processImage(file: File): Promise<Attachment> {
  * Hook to manage selected image attachments for a composer.
  * Handles dropping, pasting, and browsing files with size limits and downscaling.
  */
-export function useAttachments() {
+export function useAttachments(sessionId: string | null = null) {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [uploads, setUploads] = useState<Upload[]>([]);
   const [error, setError] = useState<string | null>(null);
+
+  /**
+   * Signed in, every file - any kind, up to 25 MB - goes to Firebase Storage
+   * and the message carries its link; the daemon fetches it for the
+   * specialist (files.ts). Not signed in, the old way: images only, inline.
+   */
+  const upload = (list: File[]) => {
+    if (!sessionId) { setError("Pick a specialist first"); return; }
+    if (uploads.length + list.length > MAX_UPLOAD_COUNT) {
+      setError(`At most ${MAX_UPLOAD_COUNT} files per message`);
+      return;
+    }
+    for (const file of list) {
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const preview = file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined;
+      setUploads((current) => [...current, { id, name: file.name, progress: 0, preview }]);
+      uploadFile(file, sessionId, (progress) => {
+        setUploads((current) => current.map((u) => (u.id === id ? { ...u, progress } : u)));
+      }).then((ref) => {
+        setUploads((current) => current.map((u) => (u.id === id ? { ...u, progress: 1, ref } : u)));
+      }, (err: unknown) => {
+        setUploads((current) => current.filter((u) => u.id !== id));
+        setError(`${file.name}: ${err instanceof Error ? err.message : "upload failed"}`);
+      });
+    }
+    tap();
+  };
 
   const addFiles = async (files: FileList | File[]) => {
     setError(null);
     const list = Array.from(files);
+    if (canUpload()) { upload(list); return; }
 
     if (attachments.length + list.length > MAX_IMAGE_COUNT) {
       setError(`At most ${MAX_IMAGE_COUNT} images per message`);
@@ -132,9 +174,15 @@ export function useAttachments() {
     setAttachments((prev) => prev.filter((_, i) => i !== index));
   };
 
+  const removeUpload = (id: string) => {
+    setError(null);
+    setUploads((current) => current.filter((u) => u.id !== id));
+  };
+
   const clearAttachments = () => {
     setError(null);
     setAttachments([]);
+    setUploads([]);
   };
 
   /** Puts a set of already-processed attachments back, no re-reading or
@@ -149,13 +197,22 @@ export function useAttachments() {
    * `catch` after an await - the same reason `App.tsx`'s `submit` does not
    * just re-check `attachments.length` directly. Not for new files, which
    * still want `addFiles`. */
-  const restoreIfEmpty = (images: Attachment[]) => {
+  const restoreIfEmpty = (images: Attachment[], restoredUploads: Upload[] = []) => {
     setError(null);
     setAttachments((current) => (current.length === 0 ? images : current));
+    setUploads((current) => (current.length === 0 ? restoredUploads : current));
   };
+
+  /** The links ready to send, and whether any file is still on its way. */
+  const files: FileRef[] = uploads.flatMap((u) => (u.ref ? [u.ref] : []));
+  const uploading = uploads.some((u) => !u.ref);
 
   return {
     attachments,
+    uploads,
+    files,
+    uploading,
+    removeUpload,
     error,
     setError,
     addFiles,

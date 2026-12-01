@@ -1,0 +1,15 @@
+rules_version = '2';
+
+// Files attached to messages from the cockpit (src/client/storage-upload.ts).
+// Only the signed-in owner writes, reads or deletes under their own user, up
+// to 25 MB a file. A download link (with its token) is how the daemon and the
+// thread open a file; that does not go through these rules.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /users/{uid}/attachments/{rest=**} {
+      allow create: if request.auth != null && request.auth.uid == uid
+        && request.resource.size <= 25 * 1024 * 1024;
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+    }
+  }
+}

@@ -31,7 +31,7 @@ import { fullestPercent, type Usage, type UsageWindow } from "../shared/usage.js
 import { catalogue, geminiContextWindow, isOpenRouterModel, settledCostOfTurn, type Listed } from "./gemini.js";
 import { antigravityModelOf, devinFamilyOf, isModelId, modelLabel } from "../shared/models.js";
 import { antigravityContextWindow, recoverAntigravityContext } from "./antigravity-models.js";
-import type { AttachmentRef, EditEvent, MessageSender, RosterRow, SessionStatus, Spend, StoredAttachment } from "../shared/types.js";
+import type { AttachmentRef, EditEvent, FileRef, MessageSender, RosterRow, SessionStatus, Spend, StoredAttachment } from "../shared/types.js";
 import { BENCH, DEVELOPER, promptHeader } from "../shared/sender.js";
 import { costOfTurn, type Price, type TurnShape } from "../shared/cost.js";
 import { costFrom, shapeFrom } from "./stream-codec.js";
@@ -1708,6 +1708,9 @@ export class SessionRegistry extends EventEmitter implements SessionRegistryLike
     /** Overrides who this is recorded as being from. Only for words bench
      * writes itself; everything else is decided by `from`. */
     as?: MessageSender,
+    /** Files attached through Storage: their links for the thread, and the
+     * note naming each local copy for the agent (see files.ts). */
+    files?: { refs: FileRef[]; note: string },
   ): boolean {
     const entry = this.entries.get(id);
     if (!entry) return false;
@@ -1731,7 +1734,7 @@ export class SessionRegistry extends EventEmitter implements SessionRegistryLike
       return false;
     }
 
-    this.deliver(id, entry, text, images, as ?? this.senderFor(from));
+    this.deliver(id, entry, text, images, as ?? this.senderFor(from), files);
     return false;
   }
 
@@ -1828,6 +1831,7 @@ export class SessionRegistry extends EventEmitter implements SessionRegistryLike
    * through once it is released: the same path `send()` always took. */
   private deliver(
     id: string, entry: Entry, text: string, images: StoredAttachment[] = [], sender: MessageSender = DEVELOPER,
+    files?: { refs: FileRef[]; note: string },
   ): void {
     // A specialist restored from disk has no process yet. Bring it back on
     // the first prompt, resuming the transcript the CLI still holds, so it
@@ -1852,6 +1856,7 @@ export class SessionRegistry extends EventEmitter implements SessionRegistryLike
         openedSender: sender.kind === "specialist" && this.entries.get(sender.id)?.createdBy === id,
       }),
       text,
+      ...(files && files.note !== "" ? ["", files.note] : []),
     ].join("\n");
     if (entry.threadSummary) {
       promptText = `${entry.threadSummary}\n\n${promptText}`;
@@ -1863,6 +1868,7 @@ export class SessionRegistry extends EventEmitter implements SessionRegistryLike
       kind: "user",
       body: text,
       from: sender,
+      ...(files && files.refs.length > 0 ? { files: files.refs } : {}),
       ...(images.length > 0
         ? { images: images.map(({ name, mediaType }) => ({ name, mediaType })) }
         : {}),
