@@ -1,15 +1,28 @@
 rules_version = '2';
 
 // Files attached to messages from the cockpit (src/client/storage-upload.ts).
-// Only the signed-in owner writes, reads or deletes under their own user, up
-// to 25 MB a file. A download link (with its token) is how the daemon and the
-// thread open a file; that does not go through these rules.
+//
+// Scoped to their owner: only the signed-in owner writes, reads or deletes
+// under their own attachments, up to 25 MB a file. Messages carry the path,
+// never a download link, so every read - the daemon's, the cockpit's - is
+// signed in and passes these rules.
+//
+// No guests: an anonymous account is not an owner of anything here, even if
+// anonymous sign-in is ever switched on for the project.
 service firebase.storage {
   match /b/{bucket}/o {
+    function isOwner(uid) {
+      return request.auth != null
+        && request.auth.uid == uid
+        && request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
     match /users/{uid}/attachments/{rest=**} {
-      allow create: if request.auth != null && request.auth.uid == uid
-        && request.resource.size <= 25 * 1024 * 1024;
-      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create: if isOwner(uid) && request.resource.size <= 25 * 1024 * 1024;
+      allow read, delete: if isOwner(uid);
+      // No update: nothing rewrites a file once it is up. The download token
+      // Firebase mints on upload is stripped server-side by the
+      // stripDownloadToken function (functions/src/index.ts).
     }
   }
 }

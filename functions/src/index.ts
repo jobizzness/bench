@@ -2,6 +2,8 @@ import { initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 import { getMessaging } from "firebase-admin/messaging";
 import { onDocumentCreated } from "firebase-functions/v2/firestore";
+import { onObjectFinalized } from "firebase-functions/v2/storage";
+import { getStorage } from "firebase-admin/storage";
 import { logger } from "firebase-functions";
 import { isDeadToken, payload, recipients, TOO_OLD_MS, type Device, type Request, type Viewer } from "./plan.js";
 
@@ -54,5 +56,25 @@ export const sendBenchPush = onDocumentCreated(
     } finally {
       await snapshot.ref.delete();
     }
+  },
+);
+
+/**
+ * Attached files are scoped to their owner (storage.rules), but Firebase
+ * mints a download token on every upload, and a link carrying it opens the
+ * file for anyone, rules or not. Nothing in Bench ever asks for that link;
+ * this makes sure it does not exist either. Only a server can remove it -
+ * Storage refuses the change from a signed-in client.
+ *
+ * us-central1 because that is where the bucket is.
+ */
+export const stripDownloadToken = onObjectFinalized(
+  { bucket: "bench-cockpit.firebasestorage.app", region: "us-central1" },
+  async (event) => {
+    const name = event.data.name ?? "";
+    if (!/^users\/[^/]+\/attachments\//.test(name)) return;
+    if (!event.data.metadata?.firebaseStorageDownloadTokens) return;
+    await getStorage().bucket(event.data.bucket).file(name).setMetadata({ metadata: { firebaseStorageDownloadTokens: null } });
+    logger.info("download token stripped", { name });
   },
 );
