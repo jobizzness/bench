@@ -233,44 +233,11 @@ describe("composer attachments", () => {
     global.Image = originalImage;
   });
 
-  it("adds an image attachment on drag and drop", async () => {
+  // No guest attachments: the test cockpit is not signed in to Bench, so
+  // nothing is attached at all - not even an image straight to this machine.
+  it("refuses a dropped file when not signed in, and says why", async () => {
     await open();
     const file = new File(["test data"], "test.png", { type: "image/png" });
-
-    // Mock dataTransfer with the file
-    const dropEvent = new Event("drop", { bubbles: true }) as any;
-    dropEvent.dataTransfer = {
-      files: [file],
-    };
-
-    ui.$("#composer-form")!.dispatchEvent(dropEvent);
-
-    // Wait for the async processImage and FileReader
-    await new Promise((r) => setTimeout(r, 50));
-
-    expect(ui.$(".composer-attachments")).not.toBeNull();
-    expect(ui.$(".composer-attachment img")?.getAttribute("src")).toContain("TEST_DATA");
-  });
-
-  it("removes an image attachment when × is clicked", async () => {
-    await open();
-    const file = new File(["test data"], "test.png", { type: "image/png" });
-    const dropEvent = new Event("drop", { bubbles: true }) as any;
-    dropEvent.dataTransfer = { files: [file] };
-
-    ui.$("#composer-form")!.dispatchEvent(dropEvent);
-    await new Promise((r) => setTimeout(r, 50));
-
-    expect(ui.$(".composer-attachment")).not.toBeNull();
-
-    // Click remove button
-    await ui.click(ui.$(".composer-attachment .remove"));
-    expect(ui.$(".composer-attachment")).toBeNull();
-  });
-
-  it("shows an error when adding a non-image file", async () => {
-    await open();
-    const file = new File(["test data"], "test.pdf", { type: "application/pdf" });
     const dropEvent = new Event("drop", { bubbles: true }) as any;
     dropEvent.dataTransfer = { files: [file] };
 
@@ -278,7 +245,15 @@ describe("composer attachments", () => {
     await new Promise((r) => setTimeout(r, 50));
 
     expect(ui.$(".composer-attachments")).toBeNull();
-    expect(ui.$("#composer-hint")?.textContent).toContain("application/pdf");
+    expect(ui.$(".composer-files")).toBeNull();
+    expect(ui.$("#composer-hint")?.textContent).toContain("Sign in to Bench to attach files");
+  });
+
+  it("disables the attach button when not signed in", async () => {
+    await open();
+    const button = ui.$<HTMLButtonElement>(".composer-attach-btn")!;
+    expect(button.disabled).toBe(true);
+    expect(button.title).toBe("Sign in to Bench to attach files");
   });
 });
 
