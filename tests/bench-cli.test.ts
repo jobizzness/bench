@@ -44,6 +44,12 @@ async function fakeDaemon(opts: {
         res.end(JSON.stringify(opts.messageBody ?? { ok: true }));
         return;
       }
+      if (req.url === "/api/publish" && req.method === "POST") {
+        lastBody = JSON.parse(data);
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ url: "https://example.test/link", name: "report.html", bytes: 10 }));
+        return;
+      }
       if (req.url?.endsWith("/thread") && req.method === "GET") {
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ entries: opts.thread ?? [] }));
@@ -287,5 +293,21 @@ describe("the sub-agent workflow, from the agent's side", () => {
     expect(stdout).toContain("the full final answer");
     expect(stdout).not.toContain("first answer");
     expect(stdout).toContain("Built it");
+  });
+});
+
+describe("bench publish", () => {
+  let daemon: Awaited<ReturnType<typeof fakeDaemon>>;
+  afterEach(async () => { await daemon?.close(); });
+
+  it("sends the file's absolute path and prints only the link on stdout", async () => {
+    daemon = await fakeDaemon();
+    const { stdout, stderr } = await runBench(
+      { BENCH_URL: daemon.url, BENCH_TOKEN: "tok", BENCH_SESSION_ID: "sess-parent" },
+      ["publish", "some/report.html"],
+    );
+    expect(daemon.lastBody().path).toBe(join(process.cwd(), "some/report.html"));
+    expect(stdout).toBe("https://example.test/link\n");
+    expect(stderr).toMatch(/Anyone with that link can open it/);
   });
 });

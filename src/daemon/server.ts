@@ -1,4 +1,5 @@
 import { fetchFiles, filesNote, readFiles, type StorageAuth } from "./files.js";
+import { publishBytes, readForPublish } from "./publish.js";
 import { createServer as createHttpServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from "node:http";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -943,6 +944,26 @@ export function createServer(opts: {
         "cache-control": "private, max-age=31536000, immutable",
       });
       res.end(bytes);
+      return;
+    }
+
+    // `bench publish <file>`: upload it to the developer's Storage and hand
+    // back a link anyone holding it can open (publish.ts). Loopback only -
+    // see loopback-only.ts - and only with remote on, which is what signs in.
+    if (path === "/api/publish" && req.method === "POST") {
+      const body = await readBody(req);
+      const target = typeof body?.path === "string" ? body.path : "";
+      if (target === "") { json(res, 400, { error: "path is required" }); return; }
+      const auth = remote.storageAuth?.() ?? null;
+      if (!auth) { json(res, 409, { error: "remote is off on this machine - turn it on in Settings so Bench can sign in to Storage" }); return; }
+      try {
+        const reportDirs = registry.list().map((r) => registry.get(r.id)?.reportsDir).filter((d): d is string => !!d);
+        const file = await readForPublish(target, reportDirs);
+        const { url } = await publishBytes(file, auth);
+        json(res, 200, { url, name: file.name, bytes: file.bytes.length });
+      } catch (error) {
+        json(res, 400, { error: error instanceof Error ? error.message : String(error) });
+      }
       return;
     }
 

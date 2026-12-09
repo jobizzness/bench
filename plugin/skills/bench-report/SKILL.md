@@ -291,6 +291,12 @@ at. Treat an unreviewed default as your own assumption, not as their
 instruction — if one of them turns out to be load-bearing later, that is
 worth a second report, not a silent decision.
 
+## If they want a link to it
+
+"Upload this report and send me the link" is `bench publish <path to
+report.html>` - it prints a link anyone can open, to the full styled page.
+See the bench-roster skill for what that link is and is not.
+
 ## Rules
 
 - Never put approve or reject buttons in `report.html`. The decision
