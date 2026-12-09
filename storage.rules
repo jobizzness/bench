@@ -17,6 +17,15 @@ service firebase.storage {
         && request.auth.token.firebase.sign_in_provider != 'anonymous';
     }
 
+    // `bench publish`: files the developer asked to share. Written only by
+    // the owner, and read only by the owner through these rules - the link
+    // that opens them for anyone is the download token Firebase mints on
+    // upload, which stripDownloadToken leaves alone outside attachments/.
+    match /users/{uid}/shared/{rest=**} {
+      allow create: if isOwner(uid) && request.resource.size <= 25 * 1024 * 1024;
+      allow read, delete: if isOwner(uid);
+    }
+
     match /users/{uid}/attachments/{rest=**} {
       allow create: if isOwner(uid) && request.resource.size <= 25 * 1024 * 1024;
       allow read, delete: if isOwner(uid);

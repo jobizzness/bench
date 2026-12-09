@@ -1,6 +1,6 @@
 ---
 name: bench-roster
-description: Use when the developer asks you to hand work to someone else - spin up an implementer, get a reviewer on it, put a researcher on a question, open a tab on a given model - when a message arrives from another tab ("X answered", "X wrote a report", "[from X, the specialist that opened this tab]"), or when you need to know who else is working on this project.
+description: Use when the developer asks for a link to a file or report ("upload this", "make it public", "send me a link") - or asks you to hand work to someone else - spin up an implementer, get a reviewer on it, put a researcher on a question, open a tab on a given model - when a message arrives from another tab ("X answered", "X wrote a report", "[from X, the specialist that opened this tab]"), or when you need to know who else is working on this project.
 ---
 
 # Opening a tab on the bench
@@ -16,6 +16,7 @@ bench new <label> [--as <role>] [--model <id>]  open a tab. It waits until you t
 bench tell <label> "<text>"                  give one its next turn. Its answer comes back to you
 bench read <label>                           the last thing a tab said, and its latest report
 bench close <label>                          done with a sub-agent you opened - shut it down
+bench publish <file>                         upload a file and print a link anyone can open
 bench restart [--build]                      stop the daemon and start it again
 ```
 
@@ -144,6 +145,33 @@ their words and yours are not the same instruction.
 - **Notes.** A prompt can start with `[notes since your last turn]` - things
   you were told about without being woken, usually the developer talking to
   a tab you opened. Take them into account; they need no answer of their own.
+
+## Sharing a file or report as a link
+
+When the developer asks for a link - "upload this report and send me the
+link", "make it public", "give me a URL for that PDF" - this is the whole of it:
+
+```bash
+bench publish .bench/reports/<session>/<seq>/report.html
+```
+
+It prints one URL. Give it to the developer exactly as printed.
+
+- **What it does:** uploads the file to the developer's own Firebase Storage,
+  signed in as them, and returns its download link. A `report.html` or
+  `reply.html` goes up as the full styled page the cockpit shows, not the bare
+  fragment you wrote.
+- **Who can open it:** anyone holding the link. It is unguessable and listed
+  nowhere, but it is a public link - say so if what you are publishing is
+  sensitive, and do not publish secrets, keys or `.env` files.
+- **How long:** until the file is deleted, 30 days after upload.
+- **Up to 25 MB**, any file type.
+- **If it says remote is off:** the machine is not signed in to Bench, so it
+  cannot reach Storage. Tell the developer to turn remote on in Settings.
+
+Do not use gsutil, gcloud, the Firebase CLI or a hand-rolled upload for this.
+They are signed in as whoever set up the machine, may point at a different
+project, and make links that do not follow Bench's rules.
 
 ## Closing one when you're done with it
 

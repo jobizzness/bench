@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
 import { askForRestart, runRestart, WORKER_COMMAND } from "./restart.js";
 import { isRole, ROLES } from "../shared/roles.js";
@@ -26,6 +26,7 @@ import { inheritedModel } from "../shared/auto-routers.js";
  *   bench new <label> [--as <role>] [--model <id>]
  *   bench tell <label|id> <text...>
  *   bench read <label|id>
+ *   bench publish <file>
  *   bench close <label|id>
  *   bench restart [--build]
  *
@@ -225,6 +226,27 @@ async function main(): Promise<void> {
     return;
   }
 
+  /**
+   * A link to a file anyone can open - "upload this report and send me the
+   * link". Uploaded to the developer's own Storage, signed in as them; a
+   * report or answer page goes up as the full styled page. The link works
+   * until the file is deleted, 30 days on.
+   */
+  if (command === "publish") {
+    const [file] = args;
+    if (!file) fail("usage: bench publish <file>");
+    const { url, name } = await call("/api/publish", {
+      method: "POST",
+      body: JSON.stringify({ path: resolvePath(file) }),
+    }) as { url: string; name: string };
+    process.stdout.write(`${url}\n`);
+    process.stderr.write(
+      `bench: published ${name}. Anyone with that link can open it - give it to the developer as it is. `
+      + "It stops working when the file is deleted, 30 days from now.\n",
+    );
+    return;
+  }
+
   if (command === "close") {
     const [name] = args;
     if (!name) fail("usage: bench close <label>");
@@ -319,6 +341,7 @@ async function main(): Promise<void> {
     + "  bench new <label> [--as <role>] [--model <id>]  open a tab, waiting to be told what to do\n"
     + '  bench tell <label> "<text>"   give one its next turn - its answer comes back to you\n'
     + "  bench read <label>            the last thing a tab said, and its latest report\n"
+    + "  bench publish <file>          upload a file and print a link anyone can open\n"
     + "  bench close <label>           done with a sub-agent you opened - shut it down\n"
     + "  bench remote off              stop being reachable from your other devices\n"
     + "  bench restart [--build]       stop the daemon and start it again\n",

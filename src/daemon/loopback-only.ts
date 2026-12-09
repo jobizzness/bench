@@ -6,6 +6,9 @@
  * the machine.
  */
 const LOOPBACK_ONLY_PATHS = new Set([
+  // Makes a public link to a file on this machine - an agent's call, never a
+  // relayed one.
+  "/api/publish",
   "/api/anthropic-keys/active",
   "/api/anthropic-keys/exhausted",
 ]);
