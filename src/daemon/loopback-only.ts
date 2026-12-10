@@ -38,7 +38,10 @@ export function isLoopbackPeer(address: string | undefined): boolean {
  */
 export function isLoopbackOnlyPath(path: string): boolean {
   try {
-    return LOOPBACK_ONLY_PATHS.has(new URL(`http://127.0.0.1:7420${path}`).pathname);
+    const pathname = new URL(`http://127.0.0.1:7420${path}`).pathname;
+    // The end-of-turn report check is the agent's own hook asking; a relayed
+    // caller has no business with it.
+    return LOOPBACK_ONLY_PATHS.has(pathname) || /^\/api\/sessions\/[^/]+\/turn-check$/.test(pathname);
   } catch {
     return true;
   }

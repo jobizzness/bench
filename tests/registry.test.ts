@@ -2683,3 +2683,22 @@ describe("a message with files attached through Storage", () => {
     expect(reply.body).toContain("saved at /tmp/x/spec.pdf");
   });
 });
+
+describe("what a turn changed, for the end-of-turn report check", () => {
+  it("counts edits to the work, not to its own report or scratch files, and starts fresh each turn", async () => {
+    const { project, registry } = await setupForCreate(ECHO_CLI);
+    const id = await registry.create({ project, label: "solo", model: "opus" });
+    registry.send(id, "first");
+    await waitFor(() => (rowOf(registry, id).status !== "working" ? true : null), "the turn");
+    const entry = registry.get(id)!;
+    const session = (registry as any).entries.get(id).session;
+    session.emit("edit", { tool: "Edit", path: `${entry.worktree}/src/a.ts` });
+    session.emit("edit", { tool: "Write", path: `${entry.reportsDir}/1/report.html` });
+    session.emit("edit", { tool: "Write", path: "/tmp/scratch.py" });
+    expect(registry.turnCheck(id)!.edited).toEqual([`${entry.worktree}/src/a.ts`]);
+    expect(registry.turnCheck(id)!.dir).toBe(`${entry.reportsDir}/${session.turn}`);
+
+    registry.send(id, "second");
+    expect(registry.turnCheck(id)!.edited).toEqual([]);
+  });
+});

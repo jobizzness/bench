@@ -42,6 +42,12 @@ export function buildSettings(opts: { hookCommand: string }): object {
           hooks: [{ type: "command", command: `${opts.hookCommand} commit-attribution` }],
         },
       ],
+      // Before a turn ends: a turn that changed files owes the developer a
+      // report, and a report is held to what a person can read in a minute.
+      // Sends the agent back at most once (gates/report-check.ts).
+      Stop: [
+        { hooks: [{ type: "command", command: `${opts.hookCommand} report-check`, timeout: 15 }] },
+      ],
     },
   };
 }

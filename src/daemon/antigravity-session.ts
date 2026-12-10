@@ -341,12 +341,13 @@ export class AntigravitySession extends EventEmitter implements Session {
       + `${imageCount === 1 ? "an image" : `${imageCount} images`} to this message, `
       + `immediately above this text.\n\n`;
     return `[bench] Turn ${turn}. This turn's artifact directory is ${dir}\n` +
-      `Write a report there - bench-report skill, report.html and decision.json - ` +
-      `when a decision needs the developer, when work is finished and they need ` +
-      `to understand what it means, when a spec needs approving before you build, ` +
-      `or when you are stuck. Otherwise just reply: use the bench-reply skill ` +
-      `where the answer has structure worth rendering, plain prose where it does ` +
-      `not. Never say a report is ready when you wrote no report.html.\n\n` +
+      `If you change files, commit, open a PR or deploy this turn, write a report there - ` +
+      `bench-report skill, report.html then decision.json - written for a developer who ` +
+      `did not watch you work: what happened in one sentence, what it means for them, ` +
+      `details folded away. Write one too when a decision needs them, a spec needs ` +
+      `approving, or you are stuck. Otherwise just reply: the bench-reply skill where the ` +
+      `answer has structure, plain prose where it does not. Never say a report is ready ` +
+      `when you wrote no report.html.\n\n` +
       standingBlock +
       attached +
       text;
