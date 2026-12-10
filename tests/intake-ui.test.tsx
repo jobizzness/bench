@@ -60,6 +60,10 @@ async function open(): Promise<Cockpit> {
     decision: DECISION,
   });
   await ui.open("reset");
+  // The sheet no longer opens by itself (it waits on the report being read),
+  // so these open it the way the developer does - from its card.
+  const card = ui.$("#intake-card");
+  if (card) await ui.click(card);
   return ui;
 }
 

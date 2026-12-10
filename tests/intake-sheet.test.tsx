@@ -56,9 +56,35 @@ async function open(): Promise<void> {
 }
 
 describe("the intake as a sheet", () => {
-  it("opens by itself when the specialist asks", async () => {
-    // Being asked must not depend on noticing something in a footer.
-    await open();
+  // It used to open by itself the moment it arrived - questions on screen
+  // before the report they are about had been read. Now the report comes
+  // first, and the questions open as it is closed.
+  it("does not open by itself before the report has been read", async () => {
+    ui = await bootCockpit({
+      rows: [row({ label: "reset", latestReportSeq: 1, answeredReportSeq: null })],
+      entries: [entry({ body: "add password reset" })],
+      decision: DECISION,
+      unreadReports: true,
+    });
+    await ui.open("reset");
+    expect(isOpen()).toBe(false);
+    expect(card()).toBeNull();
+    expect(ui.$("#read-report-card")!.textContent).toContain("Password reset — before I build");
+  });
+
+  it("opens its questions once the report has been read and closed", async () => {
+    ui = await bootCockpit({
+      rows: [row({ label: "reset", latestReportSeq: 1, answeredReportSeq: null })],
+      entries: [entry({ body: "add password reset" })],
+      decision: DECISION,
+      unreadReports: true,
+    });
+    await ui.open("reset");
+    await ui.click(ui.$("#read-report-card"));
+    expect(ui.$("#read-report-card")).toBeNull();
+    const dialog = ui.$<HTMLDialogElement>("#artifact-dialog");
+    dialog?.dispatchEvent(new Event("close"));
+    await new Promise((r) => setTimeout(r, 0));
     expect(isOpen()).toBe(true);
   });
 

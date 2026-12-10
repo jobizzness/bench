@@ -12,6 +12,8 @@ import { projectName } from "../format.js";
 import { intakePayload, pickOption, sendBar } from "../intake.js";
 import type { ArtifactRef } from "./ArtifactCard.js";
 import { ArtifactDialog } from "./ArtifactDialog.js";
+import { useReadReports } from "./useReadReports.js";
+import { ReadReportCard } from "./ReadReportCard.js";
 import { Composer } from "./Composer.js";
 import { DecisionPanel, isIntake } from "./DecisionPanel.js";
 import { DecisionSheet } from "./DecisionSheet.js";
@@ -147,7 +149,8 @@ export function App() {
   const [note, setNote] = useState("");
   const [sheetOpen, setSheetOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [artifact, setArtifact] = useState<ArtifactRef | null>(null);
+  const [artifact, setArtifactState] = useState<ArtifactRef | null>(null);
+  const readReports = useReadReports();
   const [creating, setCreating] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -257,9 +260,32 @@ export function App() {
     ? "stage"
     : landing.pane;
 
-  // A questionnaire that arrives while you are reading something else still
-  // has to announce itself. Closing it leaves the card, not silence.
-  useEffect(() => { if (intake) setSheetOpen(true); }, [decision, intake]);
+  // A decision is answered after its report is read, not before. Nothing
+  // opens by itself any more: until the latest report has been opened, the
+  // composer offers the report rather than its options (ReadReportCard), and
+  // the questions of an intake open when the report it belongs to is closed.
+  const latestSeq = row?.latestReportSeq ?? null;
+  const reportUnread = decision !== null && row !== null && latestSeq !== null
+    && !readReports.isRead(row.id, latestSeq);
+  const openLatestReport = () => {
+    if (!row || latestSeq === null || !decision) return;
+    setArtifact({ label: "report", title: decision.title, seq: latestSeq, file: "report.html" });
+  };
+  function setArtifact(next: ArtifactRef | null) {
+    if (next && row && next.file === "report.html") readReports.markRead(row.id, next.seq);
+    setArtifactState(next);
+  }
+  // The phone's decision sheet shows the report itself, above its options -
+  // being in front of it is reading it.
+  useEffect(() => {
+    if (decisionSheetOpen && row && latestSeq !== null) readReports.markRead(row.id, latestSeq);
+  }, [decisionSheetOpen, row?.id, latestSeq]);
+  const closeArtifact = () => {
+    const closing = artifact;
+    setArtifactState(null);
+    // Read the report, closed it: the intake it came with is next.
+    if (closing && intake && closing.file === "report.html" && closing.seq === latestSeq) setSheetOpen(true);
+  };
 
   /** The sheet's send. Answers plus whatever was written under them. */
   async function answerIntake() {
@@ -401,7 +427,7 @@ export function App() {
     // while the decision sheet is open that is its own choice/text state,
     // not this one, even though the stage underneath is still holding the
     // same decision.
-    decision: (intake && !sheetOpen) || decisionSheetOpen ? null : decision,
+    decision: (intake && !sheetOpen) || decisionSheetOpen || reportUnread ? null : decision,
     answers,
     focus,
     setFocus,
@@ -602,7 +628,10 @@ export function App() {
           <footer id="composer">
             {/* An intake is a sheet; what stays down here is the door back to
                 it. Everything smaller is still answered in place. */}
-            {decision && intake && bar && (
+            {decision && reportUnread && !decisionSheetOpen && (
+              <ReadReportCard title={decision.title} onOpen={openLatestReport} />
+            )}
+            {decision && intake && bar && !reportUnread && (
               <IntakeCard decision={decision} send={bar} onOpen={() => setSheetOpen(true)} />
             )}
             {/* Not shown while the decision sheet owns this same decision -
@@ -611,7 +640,7 @@ export function App() {
                 underneath is the kind of thing that only looks harmless
                 until something reaches it - a focus ring, a keyboard
                 shortcut, a test. */}
-            {decision && !intake && !decisionSheetOpen && (
+            {decision && !intake && !decisionSheetOpen && !reportUnread && (
               <DecisionPanel
                 decision={decision}
                 answers={answers}
@@ -669,7 +698,7 @@ export function App() {
       <ArtifactDialog
         open={artifact}
         sessionId={selectedId}
-        onClose={() => setArtifact(null)}
+        onClose={closeArtifact}
         onReviewing={select}
       />
       {decision && intake && bar && (
