@@ -21,6 +21,10 @@ export interface Sent { url: string; body: any }
 
 export interface Fixtures {
   rows: RosterRow[];
+  /** Reports count as already read unless this is set - most tests are about
+   * answering a decision, and the gate that asks you to read the report first
+   * (useReadReports.ts) has tests of its own. */
+  unreadReports?: boolean;
   entries?: ThreadEntry[];
   decision?: Decision | null;
   /** Make the report fetch behind a decision never land, so a test can see
@@ -189,6 +193,10 @@ function polyfillDialogs(): void {
 
 export async function bootCockpit(fixtures: Fixtures): Promise<Cockpit> {
   polyfillDialogs();
+  const read = fixtures.unreadReports ? [] : fixtures.rows
+    .filter((r) => r.latestReportSeq !== null && r.latestReportSeq !== undefined)
+    .map((r) => `${r.id}:${r.latestReportSeq}`);
+  try { localStorage.setItem("bench:read-reports", JSON.stringify(read)); } catch { /* no storage */ }
 
   const sent: Sent[] = [];
   const fetched: string[] = [];

@@ -78,3 +78,26 @@ describe("a spec always has the two answers that matter", () => {
     expect(ui.$$(".option")[0].getAttribute("aria-pressed")).toBe("true");
   });
 });
+
+describe("reading before answering", () => {
+  it("offers the report, not the options, until the report has been opened", async () => {
+    ui = await bootCockpit({
+      rows: [row({ label: "reset", latestReportSeq: 1, answeredReportSeq: null })],
+      decision: spec(),
+      unreadReports: true,
+    });
+    await ui.open("reset");
+    await waitFor(() => ui.$("#read-report-card"), "the read-the-report card");
+    expect(ui.$(".option")).toBeNull();
+
+    await ui.click(ui.$("#read-report-card"));
+    expect(ui.$<HTMLDialogElement>("#artifact-dialog")?.hasAttribute("open")).toBe(true);
+    expect(ui.$("#read-report-card")).toBeNull();
+    await waitFor(() => ui.$(".option"), "the options, once the report is open");
+  });
+
+  it("remembers a report already read, so the options are there next time", async () => {
+    await open(spec());
+    expect(ui.$("#read-report-card")).toBeNull();
+  });
+});
