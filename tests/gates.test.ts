@@ -46,9 +46,15 @@ describe("buildSettings", () => {
     expect(pre[0].hooks[0].command).toContain("commit-attribution");
   });
 
-  it("registers no Stop hook: whether a turn earns a report is the agent's call", () => {
+  // It used to be the agent's call whether a turn earned a report, and most
+  // finished work ended in a chat reply instead. A turn that changed files
+  // now owes one, and the report is held to what a person reads - checked by
+  // this hook (see tests/report-check.test.ts).
+  it("registers the end-of-turn report check as a Stop hook", () => {
     const settings = buildSettings({ hookCommand: "node /opt/bench/hook.js" }) as any;
-    expect(settings.hooks.Stop).toBeUndefined();
+    expect(settings.hooks.Stop).toEqual([
+      { hooks: [{ type: "command", command: "node /opt/bench/hook.js report-check", timeout: 15 }] },
+    ]);
   });
 
   it("gives a specialist full control of its shell", () => {

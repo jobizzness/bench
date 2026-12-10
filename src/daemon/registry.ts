@@ -126,6 +126,10 @@ interface Entry {
   turnFrom?: MessageSender;
   /** The last thing said out loud this turn: what goes back to the opener. */
   lastReply?: string;
+  /** Files this turn changed in the work itself - not its own report or
+   * scratch files. What decides whether the turn owes a report (see
+   * gates/report-check.ts). */
+  turnEdits?: string[];
   /** Things this specialist was told about without being woken, delivered
    * with its next prompt. In memory only: the thread keeps the visible copy. */
   pendingNotes?: string[];
@@ -1176,6 +1180,12 @@ export class SessionRegistry extends EventEmitter implements SessionRegistryLike
     session.on("edit", (touch: FileTouch) => {
       const current = this.entries.get(id);
       if (!current) return;
+      // Writing its own report, checklist or scratch files is not "changing
+      // something" - only the work is.
+      if (touch.path && !touch.path.startsWith(current.reportsDir) && !touch.path.startsWith("/tmp/")) {
+        const edits = (current.turnEdits ??= []);
+        if (!edits.includes(touch.path) && edits.length < 50) edits.push(touch.path);
+      }
       this.emit("edit", {
         id,
         label: current.row.label,
@@ -1738,6 +1748,15 @@ export class SessionRegistry extends EventEmitter implements SessionRegistryLike
     return false;
   }
 
+  /** What the end-of-turn check needs (gates/report-check.ts): this turn's
+   * artifact directory and the work files it changed. Null when there is no
+   * live turn to speak of. */
+  turnCheck(id: string): { dir: string; edited: string[] } | null {
+    const entry = this.entries.get(id);
+    if (!entry?.session) return null;
+    return { dir: join(entry.reportsDir, String(entry.session.turn)), edited: entry.turnEdits ?? [] };
+  }
+
   /** A session id as a sender: the specialist it names, or the developer
    * when none was named - the cockpit's composer never names one. */
   private senderFor(from: string | undefined): MessageSender {
@@ -1875,6 +1894,7 @@ export class SessionRegistry extends EventEmitter implements SessionRegistryLike
     });
     entry.turnFrom = sender;
     entry.lastReply = undefined;
+    entry.turnEdits = [];
 
     // The developer talking straight to a tab another specialist opened:
     // that specialist hears of it, as a note for its next turn rather than a

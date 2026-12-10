@@ -335,18 +335,22 @@ describe("ClaudeSession", () => {
     session.stop();
   });
 
-  it("leaves the choice of report or reply to the agent", async () => {
+  it("says a turn that changes things owes a report, and a plain answer does not", async () => {
     const session = await makeSession();
     const ended = once(session, "turn-end");
     session.open();
     session.send("do it");
     const [result] = await ended;
 
-    // The framing names the directory and the four cases, and says the call
-    // is the agent's. It must never declare the turn's kind for it.
-    expect(result.result).toMatch(/is your call/i);
+    // It used to leave every turn's kind to the agent ("is your call"), and
+    // finished work mostly ended in a chat reply. A turn that changes files,
+    // commits or deploys now owes a report written for someone who was not
+    // watching - checked before the turn ends (gates/report-check.ts).
+    expect(result.result).not.toMatch(/is your call/i);
+    expect(result.result).toMatch(/If you change files, commit, open a PR or deploy this turn, write a report/);
+    expect(result.result).toMatch(/did not watch you work/);
     expect(result.result).toMatch(/stuck/i);
-    expect(result.result).not.toMatch(/no report is required/i);
+    expect(result.result).toMatch(/Otherwise just reply/);
     session.stop();
   });
 

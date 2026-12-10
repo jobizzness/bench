@@ -554,12 +554,12 @@ export class ClaudeSession extends EventEmitter implements Session {
       + `${imageCount === 1 ? "an image" : `${imageCount} images`} to this message, `
       + `immediately above this text.\n\n`;
     return `[bench] Turn ${turn}. This turn's artifact directory is ${dir}\n` +
-      `Write a report there - bench-report skill, report.html and decision.json - ` +
-      `when a decision needs the developer, when work is finished and they need ` +
-      `to understand what it means, when a spec needs approving before you build, ` +
-      `or when you are stuck. Otherwise just reply: use the bench-reply skill ` +
-      `where the answer has structure worth rendering, plain prose where it does ` +
-      `not. Which of those this turn is, is your call.\n` +
+      `If you change files, commit, open a PR or deploy this turn, write a report there - ` +
+      `bench-report skill, report.html then decision.json - written for a developer who ` +
+      `did not watch you work: what happened in one sentence, what it means for them, ` +
+      `details folded away. Bench checks it before your turn ends. Write one too when a ` +
+      `decision needs them, a spec needs approving, or you are stuck. Otherwise just reply: ` +
+      `the bench-reply skill where the answer has structure, plain prose where it does not.\n` +
       `If this turn takes more than a couple of steps, keep a checklist at ` +
       `${join(dir, "plan.json")} - {"steps":[{"text":"...","state":"todo|doing|done"}]} - ` +
       `and update it as you go. It is the only way the developer can see where ` +
