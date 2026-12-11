@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { mkdtemp, mkdir, writeFile, chmod } from "node:fs/promises";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { waitFor } from "./helpers/wait-for.js";
@@ -2690,15 +2690,34 @@ describe("what a turn changed, for the end-of-turn report check", () => {
     const id = await registry.create({ project, label: "solo", model: "opus" });
     registry.send(id, "first");
     await waitFor(() => (rowOf(registry, id).status !== "working" ? true : null), "the turn");
-    const entry = registry.get(id)!;
-    const session = (registry as any).entries.get(id).session;
+    const entry = (registry as any).entries.get(id);
+    const session = entry.session;
     session.emit("edit", { tool: "Edit", path: `${entry.worktree}/src/a.ts` });
     session.emit("edit", { tool: "Write", path: `${entry.reportsDir}/1/report.html` });
     session.emit("edit", { tool: "Write", path: "/tmp/scratch.py" });
-    expect(registry.turnCheck(id)!.edited).toEqual([`${entry.worktree}/src/a.ts`]);
-    expect(registry.turnCheck(id)!.dir).toBe(`${entry.reportsDir}/${session.turn}`);
+    expect((await registry.turnCheck(id))!.edited).toEqual([`${entry.worktree}/src/a.ts`]);
+    expect((await registry.turnCheck(id))!.dir).toBe(`${entry.reportsDir}/${session.turn}`);
 
     registry.send(id, "second");
-    expect(registry.turnCheck(id)!.edited).toEqual([]);
+    expect((await registry.turnCheck(id))!.edited).toEqual([]);
+  });
+});
+
+describe("a file changed by a shell command during a turn", () => {
+  it("reaches the editor and the report check, once", async () => {
+    const { project, registry } = await setupForCreate(ECHO_CLI);
+    const id = await registry.create({ project, label: "impl", model: "opus" });
+    const edits: Array<{ path: string; tool: string }> = [];
+    registry.on("edit", (e) => edits.push(e));
+    registry.send(id, "change the go files");
+    const entry = (registry as any).entries.get(id);
+    await entry.turnBaseline;
+    // What `sed -i` or a script does: the file changes and no tool says so.
+    writeFileSync(join(entry.worktree, "README.md"), "changed by sed\n");
+    const check = await registry.turnCheck(id);
+    expect(check!.edited).toContain(join(entry.worktree, "README.md"));
+    expect(edits.filter((e) => e.path.endsWith("README.md"))).toEqual([expect.objectContaining({ tool: "shell" })]);
+    await registry.turnCheck(id);
+    expect(edits.filter((e) => e.path.endsWith("README.md"))).toHaveLength(1);
   });
 });

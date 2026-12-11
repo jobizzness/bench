@@ -95,7 +95,7 @@ export interface SessionRegistryLike {
    * thread. Optional so test doubles that never relay can leave it out. */
   recordSent?(fromId: string, toId: string, text: string): void;
   /** For the end-of-turn report check. Optional so test doubles can omit it. */
-  turnCheck?(id: string): { dir: string; edited: string[] } | null;
+  turnCheck?(id: string): Promise<{ dir: string; edited: string[] } | null>;
   /** What a specialist has changed since its branch started, and the commit
    * that was - see #128. Null when there is no such session. */
   changes(id: string): Promise<SessionChanges | null>;
@@ -953,7 +953,7 @@ export function createServer(opts: {
     // turn changed and where its report would be. Loopback only.
     const turnCheck = path.match(/^\/api\/sessions\/([^/]+)\/turn-check$/);
     if (turnCheck && req.method === "GET") {
-      const state = registry.turnCheck?.(turnCheck[1]) ?? null;
+      const state = (await registry.turnCheck?.(turnCheck[1])) ?? null;
       if (!state) { json(res, 404, { error: "no live turn" }); return; }
       json(res, 200, state);
       return;
