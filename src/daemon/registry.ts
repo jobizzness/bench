@@ -20,6 +20,11 @@ import { SessionStore } from "./store.js";
 import { appendActivity } from "./activity.js";
 import { resolveTurnOutcome } from "./turn-outcome.js";
 import { appendEntry, readThread } from "./thread.js";
+import { dirtyFiles, newlyChanged } from "./worktree-changes.js";
+
+/** How often a running turn's worktree is re-checked for changes made
+ * without the editor tools. git status on a worktree is a few milliseconds. */
+const TURN_SCAN_MS = 3_000;
 import { writeClearContextReport } from "./clear-report.js";
 import { answeredReportSeq } from "./answered.js";
 import { asRole, isRole, type Role } from "../shared/roles.js";
@@ -130,6 +135,13 @@ interface Entry {
    * scratch files. What decides whether the turn owes a report (see
    * gates/report-check.ts). */
   turnEdits?: string[];
+  /** The worktree's changed files when the turn began, when each path was
+   * last announced, and the timer re-checking while the turn runs - so a file
+   * changed by a shell command reaches the editor and the report check too
+   * (worktree-changes.ts). */
+  turnBaseline?: Promise<Map<string, number>>;
+  announced?: Map<string, number>;
+  scanTimer?: ReturnType<typeof setInterval>;
   /** Things this specialist was told about without being woken, delivered
    * with its next prompt. In memory only: the thread keeps the visible copy. */
   pendingNotes?: string[];
@@ -1182,9 +1194,12 @@ export class SessionRegistry extends EventEmitter implements SessionRegistryLike
       if (!current) return;
       // Writing its own report, checklist or scratch files is not "changing
       // something" - only the work is.
-      if (touch.path && !touch.path.startsWith(current.reportsDir) && !touch.path.startsWith("/tmp/")) {
+      const inWork = touch.path?.startsWith(this.workDir(current) + "/") ?? false;
+      if (touch.path && !touch.path.startsWith(current.reportsDir) && (inWork || !touch.path.startsWith("/tmp/"))) {
         const edits = (current.turnEdits ??= []);
         if (!edits.includes(touch.path) && edits.length < 50) edits.push(touch.path);
+        // Announced here; the worktree scan must not announce it again.
+        (current.announced ??= new Map()).set(touch.path, Date.now());
       }
       this.emit("edit", {
         id,
@@ -1352,6 +1367,9 @@ export class SessionRegistry extends EventEmitter implements SessionRegistryLike
     session.on("turn-end", async (result: ResultEvent) => {
       const entry = this.entries.get(id);
       if (!entry) return;
+      // A final look, then stop: a queued turn starts its own scan.
+      await this.scanTurn(id, entry);
+      if (session.turnStartedAt === null) this.stopTurnScan(entry);
       const told = `${result.subtype} ${result.result ?? ""}`;
       const limited = result.is_error && isUsageLimitError(told);
       // Returning here hands the row to the process's own exit, which is what
@@ -1751,10 +1769,52 @@ export class SessionRegistry extends EventEmitter implements SessionRegistryLike
   /** What the end-of-turn check needs (gates/report-check.ts): this turn's
    * artifact directory and the work files it changed. Null when there is no
    * live turn to speak of. */
-  turnCheck(id: string): { dir: string; edited: string[] } | null {
+  async turnCheck(id: string): Promise<{ dir: string; edited: string[] } | null> {
     const entry = this.entries.get(id);
     if (!entry?.session) return null;
+    // One last look first: a script may have run in the turn's final seconds.
+    await this.scanTurn(id, entry);
     return { dir: join(entry.reportsDir, String(entry.session.turn)), edited: entry.turnEdits ?? [] };
+  }
+
+  /** The folder a specialist's own changes land in. */
+  private workDir(entry: Entry): string {
+    return entry.worktree !== "" ? entry.worktree : entry.row.project;
+  }
+
+  private startTurnScan(id: string, entry: Entry): void {
+    if (entry.scanTimer) clearInterval(entry.scanTimer);
+    entry.announced = new Map();
+    entry.turnBaseline = dirtyFiles(this.workDir(entry));
+    entry.scanTimer = setInterval(() => { void this.scanTurn(id, entry); }, TURN_SCAN_MS);
+    entry.scanTimer.unref?.();
+  }
+
+  private stopTurnScan(entry: Entry): void {
+    if (entry.scanTimer) clearInterval(entry.scanTimer);
+    entry.scanTimer = undefined;
+  }
+
+  /** Announces every file changed since the turn began that no editor-tool
+   * event has already announced, as the tool events do. Never throws. */
+  private async scanTurn(id: string, entry: Entry): Promise<void> {
+    if (!entry.turnBaseline) return;
+    try {
+      const before = await entry.turnBaseline;
+      const now = await dirtyFiles(this.workDir(entry));
+      const announced = (entry.announced ??= new Map());
+      for (const path of newlyChanged(before, now, announced)) {
+        announced.set(path, now.get(path)!);
+        const edits = (entry.turnEdits ??= []);
+        if (!edits.includes(path) && edits.length < 50) edits.push(path);
+        this.emit("edit", {
+          id, label: entry.row.label, project: entry.row.project,
+          tool: "shell", path, at: new Date().toISOString(),
+        } satisfies EditEvent);
+      }
+    } catch {
+      // A missing worktree or a git hiccup costs one look, nothing more.
+    }
   }
 
   /** A session id as a sender: the specialist it names, or the developer
@@ -1895,6 +1955,7 @@ export class SessionRegistry extends EventEmitter implements SessionRegistryLike
     entry.turnFrom = sender;
     entry.lastReply = undefined;
     entry.turnEdits = [];
+    this.startTurnScan(id, entry);
 
     // The developer talking straight to a tab another specialist opened:
     // that specialist hears of it, as a note for its next turn rather than a
