@@ -1,0 +1,3 @@
+{"type":"system","subtype":"init","session_id":"s","model":"haiku"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"__TEXT__"}]}}
+{"type":"result","subtype":"success","is_error":false,"result":"__TEXT__","session_id":"s"}
