@@ -63,11 +63,6 @@ func run() error {
 
 	index := store.New(cfg.Home)
 
-	ln, err := net.Listen("tcp", net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)))
-	if err != nil {
-		return err
-	}
-
 	nodeURL := os.Getenv("BENCH_NODE_URL")
 	if nodeURL == "" {
 		nodeURL = "http://127.0.0.1:7420"
@@ -109,6 +104,11 @@ func run() error {
 	defer tabs.StopAll() // a daemon that dies for any reason takes its agents with it
 	hub := events.New(cfg.Token, roster)
 	srv := &http.Server{Handler: httpapi.New(cfg, roster, hub, tabs, projects.New(cfg.ProjectsRoot))}
+
+	ln, err := net.Listen("tcp", net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)))
+	if err != nil {
+		return err
+	}
 
 	fmt.Printf("bench-go: cockpit at http://%s/?token=%s\n", ln.Addr(), cfg.Token)
 
