@@ -4,7 +4,9 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -53,8 +55,12 @@ func valid(r rawRec) bool {
 // load reads every record, including those that don't pass the check.
 func (s *Store) load() ([]rawRec, error) {
 	b, err := os.ReadFile(s.path)
-	if err != nil {
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil // no index yet: an empty bench is the truth on a first run
+	}
+	if err != nil {
+		// Unreadable is not empty: the next write would replace the real file.
+		return nil, &CorruptIndex{Path: s.path, Detail: err.Error()}
 	}
 	var recs []rawRec
 	if err := json.Unmarshal(b, &recs); err != nil {
@@ -79,6 +85,7 @@ func (s *Store) write(recs []rawRec) error {
 	b = append(b, '\n')
 	tmp := fmt.Sprintf("%s.%d.%d.tmp", s.path, os.Getpid(), s.n.Add(1))
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		os.Remove(tmp)
 		return err
 	}
 	if err := os.Rename(tmp, s.path); err != nil {
@@ -156,15 +163,18 @@ func (s *Store) MarkResumable(id string) error {
 	})
 }
 
-// ClearResume removes resumable from a record.
+// ClearResume records that the CLI holds no conversation for the tab: an
+// explicit resumable:false, and no runtimeSessionId, as Node's clearStaleResume does.
 func (s *Store) ClearResume(id string) error {
 	return s.change(func(recs []rawRec) ([]rawRec, bool) {
 		for _, r := range recs {
 			if idOf(r) == id && valid(r) {
-				if _, ok := r["resumable"]; !ok {
+				_, hasRuntime := r["runtimeSessionId"]
+				if string(r["resumable"]) == "false" && !hasRuntime {
 					return recs, false
 				}
-				delete(r, "resumable")
+				r["resumable"] = json.RawMessage("false")
+				delete(r, "runtimeSessionId")
 				return recs, true
 			}
 		}
@@ -203,7 +213,12 @@ func decode(r rawRec) domain.TabRecord {
 		Isolated:        true,
 	}
 	json.Unmarshal(r["port"], &rec.Port)
-	json.Unmarshal(r["resumable"], &rec.Resumable)
+	if raw, ok := r["resumable"]; ok {
+		var b bool
+		if json.Unmarshal(raw, &b) == nil {
+			rec.Resumable = &b
+		}
+	}
 	json.Unmarshal(r["broadcast"], &rec.Broadcast)
 	if raw, ok := r["isolated"]; ok {
 		var b bool
@@ -249,10 +264,9 @@ func encode(r rawRec, rec domain.TabRecord) {
 	} else {
 		delete(r, "reasoningEffort")
 	}
-	if rec.Resumable {
-		r["resumable"] = json.RawMessage("true")
-	} else {
-		delete(r, "resumable")
+	// nil says nothing, so what the file already says stays.
+	if rec.Resumable != nil {
+		set(r, "resumable", *rec.Resumable)
 	}
 	if rec.Broadcast {
 		r["broadcast"] = json.RawMessage("true")

@@ -68,12 +68,26 @@ type tab struct {
 	worktree   string
 	proc       Process
 	cred       domain.Credential
-	turn       int    // turns sent so far
-	ended      bool   // a turn has ended on this tab's CLI session, so it can be resumed
-	saveErr    string // why the last reply was not saved, shown on the row
-	pending    int    // turns sent and not yet ended
-	lastFramed string // the prompt as last handed to the agent, so a retry can resend it
-	healed     bool   // this message has already been retried once
+	turn       int      // turns sent so far
+	ended      bool     // a turn has ended on this tab's CLI session, so it can be resumed
+	saveErr    string   // why the last reply was not saved, shown on the row
+	queue      []string // prompts handed to the agent and not yet answered, oldest first
+	healed     [3]bool  // per kind of heal, whether this message has had its one retry
+}
+
+// The kinds of self-heal, each allowed once per message.
+const (
+	healLimit = iota
+	healCollision
+	healStale
+)
+
+// unanswered says what a crash leaves behind, for the row.
+func unanswered(detail string, n int) string {
+	if n == 0 {
+		return detail
+	}
+	return fmt.Sprintf("%s - %d message(s) not answered, send again", detail, n)
 }
 
 type noIndex struct{}
@@ -232,7 +246,13 @@ func (s *Tabs) Restore() error {
 		}
 		thread, _ := s.d.Threads.Read(s.threadPath(t))
 		t.turn = s.d.LatestTurn(rec.ReportsDir)
-		t.ended = rec.Resumable || len(thread) > 0
+		// An explicit answer in the index wins: false means the CLI has no
+		// conversation, whatever the thread says. Only silence falls back to it.
+		if rec.Resumable != nil {
+			t.ended = *rec.Resumable
+		} else {
+			t.ended = len(thread) > 0
+		}
 		switch {
 		case !s.d.Exists(rec.Worktree):
 			t.Status, t.Detail = domain.StatusCrashed, detailWorktreeGone
@@ -295,10 +315,9 @@ func (s *Tabs) Send(id, text string, from *domain.Sender) error {
 	// process that dies at once finds a turn pending and can be healed.
 	s.mu.Lock()
 	t.turn++
-	t.pending++
-	t.healed = false
-	t.lastFramed = s.frame(t, text, t.turn)
-	framed := t.lastFramed
+	t.healed = [3]bool{}
+	framed := s.frame(t, text, t.turn)
+	t.queue = append(t.queue, framed)
 	proc := t.proc
 	s.mu.Unlock()
 	// Working before the write: a fast reply must not find the tab still
@@ -314,23 +333,42 @@ func (s *Tabs) Send(id, text string, from *domain.Sender) error {
 		var err error
 		if proc, err = s.startProcess(t, s.d.Creds.Borrow(), t.endedNow(s)); err != nil {
 			s.update(t, func() {
-				t.pending = 0
-				t.Status, t.Detail, t.StartedAt = domain.StatusCrashed, "could not start: "+first(err.Error(), 200), nil
+				n := len(t.queue)
+				t.queue = nil
+				t.Status, t.Detail, t.StartedAt = domain.StatusCrashed, unanswered("could not start: "+first(err.Error(), 200), n-1), nil
 			})
 			return err
 		}
 	}
 	if err := proc.Send(framed); err != nil {
-		if !s.isCurrent(t, proc) {
-			return nil // the process died and was replaced: the retry has the message
-		}
-		s.update(t, func() {
-			t.pending--
-			t.Status, t.Detail, t.StartedAt = domain.StatusCrashed, "could not send: "+first(err.Error(), 200), nil
-		})
-		return err
+		return s.sendFailed(t, proc, err)
 	}
 	return nil
+}
+
+// sendFailed handles a write to the agent that failed. If the process was
+// replaced by a heal, the replacement has the message and this is not an
+// error. Otherwise the tab ends crashed with no process, never "working".
+func (s *Tabs) sendFailed(t *tab, proc Process, err error) error {
+	s.mu.Lock()
+	cur := t.proc
+	if cur != nil && cur != proc {
+		s.mu.Unlock()
+		return nil
+	}
+	n := len(t.queue)
+	if cur == proc {
+		t.proc = nil
+	}
+	t.queue = nil
+	s.mu.Unlock()
+	if cur == proc {
+		proc.Stop()
+	}
+	s.update(t, func() {
+		t.Status, t.Detail, t.StartedAt = domain.StatusCrashed, unanswered("could not send: "+first(err.Error(), 200), n), nil
+	})
+	return err
 }
 
 func (t *tab) endedNow(s *Tabs) bool {
@@ -419,15 +457,17 @@ func (s *Tabs) isCurrent(t *tab, proc Process) bool {
 	return t.proc == proc
 }
 
-// detach forgets proc if it is still the tab's process, and says whether it was.
-func (s *Tabs) detach(t *tab, proc Process) bool {
+// detach forgets proc if it is still the tab's process, and says whether it
+// was. It also says how many prompts were left unanswered.
+func (s *Tabs) detach(t *tab, proc Process) (int, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if t.proc != proc {
-		return false
+		return 0, false
 	}
-	t.proc, t.pending = nil, 0
-	return true
+	n := len(t.queue)
+	t.proc, t.queue = nil, nil
+	return n, true
 }
 
 // markEnded notes that the CLI now holds a conversation for the tab, and
@@ -444,38 +484,43 @@ func (s *Tabs) markEnded(t *tab) {
 	}
 }
 
-// retry replaces a failed process and resends the message, once per message.
-// It says whether it did; false leaves everything as it found it.
-func (s *Tabs) retry(t *tab, old Process, cred domain.Credential, resume bool, detail string) bool {
+// retry replaces a failed process and resends every unanswered prompt, in
+// order, once per message per kind of heal. It says whether it did; false
+// leaves everything as it found it.
+func (s *Tabs) retry(t *tab, old Process, kind int, cred domain.Credential, resume bool, detail string) bool {
 	t.sendMu.Lock()
 	defer t.sendMu.Unlock()
 	s.mu.Lock()
-	if t.proc != old || t.healed || t.pending == 0 {
+	if t.proc != old || t.healed[kind] || len(t.queue) == 0 {
 		s.mu.Unlock()
 		return false
 	}
-	t.healed = true
-	t.proc, t.pending = nil, 0
-	framed := t.lastFramed
+	t.healed[kind] = true
+	t.proc = nil
+	queue := t.queue
 	s.mu.Unlock()
+	// The old process must be gone before the new one claims its session.
 	old.Stop()
 	crash := func(why string) {
 		s.update(t, func() {
-			t.pending = 0
-			t.Status, t.Detail, t.StartedAt = domain.StatusCrashed, why, nil
+			n := len(t.queue)
+			t.queue = nil
+			t.Status, t.Detail, t.StartedAt = domain.StatusCrashed, unanswered(why, n), nil
 		})
 	}
+	// Working before the new process can say anything, so a quick death is
+	// not overwritten afterwards.
+	s.update(t, func() { t.Status, t.Detail = domain.StatusWorking, detail })
 	proc, err := s.startProcess(t, cred, resume)
 	if err != nil {
 		crash("could not start: " + first(err.Error(), 200))
 		return true
 	}
-	s.mu.Lock()
-	t.pending = 1
-	s.mu.Unlock()
-	s.update(t, func() { t.Status, t.Detail = domain.StatusWorking, detail })
-	if err := proc.Send(framed); err != nil && s.isCurrent(t, proc) {
-		crash("could not send: " + first(err.Error(), 200))
+	for _, q := range queue {
+		if err := proc.Send(q); err != nil {
+			s.sendFailed(t, proc, err)
+			return true
+		}
 	}
 	return true
 }
@@ -488,13 +533,18 @@ func (s *Tabs) exited(t *tab, proc Process, cred domain.Credential, resume bool,
 	case !resume && idInUse.MatchString(ev.Stderr):
 		// The CLI already holds this session id, so there is a conversation to resume.
 		s.markEnded(t)
-		if s.retry(t, proc, cred, true, "resuming after a session id collision") {
+		if s.retry(t, proc, healCollision, cred, true, "resuming after a session id collision") {
 			return
 		}
-		if s.detachIdle(t, proc) {
-			s.update(t, func() {
-				t.Status, t.Detail, t.StartedAt = domain.StatusAwaitingDecision, "resumed after a session id collision", nil
-			})
+		s.mu.Lock()
+		idle := len(t.queue) == 0
+		s.mu.Unlock()
+		if idle {
+			if _, ok := s.detach(t, proc); ok {
+				s.update(t, func() {
+					t.Status, t.Detail, t.StartedAt = domain.StatusAwaitingDecision, "resumed after a session id collision", nil
+				})
+			}
 			return
 		}
 	case resume && noConvoFund.MatchString(ev.Stderr):
@@ -505,25 +555,17 @@ func (s *Tabs) exited(t *tab, proc Process, cred domain.Credential, resume bool,
 		if err := s.d.Index.ClearResume(t.ID); err != nil {
 			s.d.Warn(fmt.Sprintf("tab %s: could not clear the stale resume: %v", t.ID, err))
 		}
-		if s.retry(t, proc, cred, false, "starting a new conversation") {
+		if s.retry(t, proc, healStale, cred, false, "starting a new conversation") {
 			return
 		}
 	}
-	if s.detach(t, proc) {
+	if n, ok := s.detach(t, proc); ok {
 		detail := lastLine(ev.Stderr)
 		if detail == "" {
 			detail = fmt.Sprintf("process exited (%d)", ev.ExitCode)
 		}
-		s.update(t, func() { t.Status, t.Detail, t.StartedAt = domain.StatusCrashed, detail, nil })
+		s.update(t, func() { t.Status, t.Detail, t.StartedAt = domain.StatusCrashed, unanswered(detail, n), nil })
 	}
-}
-
-// detachIdle is detach for a process with no turn pending.
-func (s *Tabs) detachIdle(t *tab, proc Process) bool {
-	s.mu.Lock()
-	idle := t.pending == 0
-	s.mu.Unlock()
-	return idle && s.detach(t, proc)
 }
 
 func (s *Tabs) turnEnd(t *tab, proc Process, cred domain.Credential, ev domain.RunEvent) {
@@ -537,11 +579,11 @@ func (s *Tabs) turnEnd(t *tab, proc Process, cred domain.Credential, ev domain.R
 			if cred.ID != "" {
 				s.d.Creds.ReportExhausted(cred.ID, ev.Text)
 				s.mu.Lock()
-				healed := t.healed
+				healed := t.healed[healLimit]
 				s.mu.Unlock()
 				if !healed {
 					if next := s.d.Creds.Borrow(); next.ID != "" && next.ID != cred.ID &&
-						s.retry(t, proc, next, true, "retrying with another credential") {
+						s.retry(t, proc, healLimit, next, true, "retrying with another credential") {
 						return
 					}
 				}
@@ -550,18 +592,19 @@ func (s *Tabs) turnEnd(t *tab, proc Process, cred domain.Credential, ev domain.R
 		}
 		// A failed turn ends the process: later messages start a fresh one,
 		// resuming this conversation, rather than queueing behind a dead turn.
-		if !s.detach(t, proc) {
+		n, ok := s.detach(t, proc)
+		if !ok {
 			return
 		}
 		proc.Stop()
-		s.update(t, func() { t.Status, t.Detail, t.StartedAt = domain.StatusCrashed, detail, nil })
+		s.update(t, func() { t.Status, t.Detail, t.StartedAt = domain.StatusCrashed, unanswered(detail, n), nil })
 		return
 	}
 	s.update(t, func() {
-		if t.pending > 0 {
-			t.pending--
+		if len(t.queue) > 0 {
+			t.queue = t.queue[1:] // the oldest prompt has its answer
 		}
-		if t.pending > 0 {
+		if len(t.queue) > 0 {
 			return // another turn is already queued behind this one
 		}
 		t.Status, t.StartedAt = domain.StatusAwaitingDecision, nil
@@ -584,9 +627,15 @@ func (s *Tabs) StopAll() {
 		}
 	}
 	s.mu.Unlock()
+	var wg sync.WaitGroup
 	for _, p := range procs {
-		p.Stop()
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			p.Stop()
+		}()
 	}
+	wg.Wait()
 }
 
 // Thread returns a tab's conversation.

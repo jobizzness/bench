@@ -50,5 +50,8 @@ type TabRecord struct {
 	ID, Label, Role, Project, Worktree, Branch, ReportsDir, Model, CreatedBy, ReasoningEffort string
 	Port                                                                                      int
 	CreatedAt                                                                                 time.Time
-	Resumable, Isolated, Broadcast                                                            bool
+	Isolated, Broadcast                                                                       bool
+	// Resumable is nil when the index says nothing. False is an answer: the
+	// CLI holds no conversation for this tab.
+	Resumable *bool
 }

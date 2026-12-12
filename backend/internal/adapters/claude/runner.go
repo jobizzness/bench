@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jobizzness/bench/backend/internal/app"
 	"github.com/jobizzness/bench/backend/internal/domain"
@@ -23,6 +24,7 @@ func New() *Runner { return &Runner{} }
 
 type process struct {
 	cmd   *exec.Cmd
+	done  chan struct{} // closed once the process has exited
 	mu    sync.Mutex
 	stdin interface {
 		Write([]byte) (int, error)
@@ -73,10 +75,13 @@ func (Runner) Start(spec domain.RunSpec, events chan<- domain.RunEvent) (app.Pro
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
+	done := make(chan struct{})
 	go func() {
 		decode(stdout, func(e domain.RunEvent) { events <- e })
 		code := 0
-		if err := cmd.Wait(); err != nil {
+		err := cmd.Wait()
+		close(done)
+		if err != nil {
 			var ee *exec.ExitError
 			if errors.As(err, &ee) {
 				code = ee.ExitCode()
@@ -86,7 +91,7 @@ func (Runner) Start(spec domain.RunSpec, events chan<- domain.RunEvent) (app.Pro
 		}
 		events <- domain.RunEvent{Kind: "exit", ExitCode: code, Stderr: strings.TrimSpace(errBuf.String())}
 	}()
-	return &process{cmd: cmd, stdin: stdin}, nil
+	return &process{cmd: cmd, stdin: stdin, done: done}, nil
 }
 
 // Send writes one prompt to the CLI's stdin. Writes are serialised, so
@@ -102,10 +107,25 @@ func (p *process) Send(text string) error {
 	return err
 }
 
-// Stop ends the process.
+// stopGrace is how long Stop lets the CLI exit by itself before killing it.
+const stopGrace = 5 * time.Second
+
+// Stop ends the process and returns once it has exited, so a replacement can
+// take over its session. It closes stdin and gives the CLI stopGrace to
+// leave, then kills it.
 func (p *process) Stop() error {
 	p.stdin.Close()
-	return p.cmd.Process.Kill()
+	select {
+	case <-p.done:
+		return nil
+	case <-time.After(stopGrace):
+	}
+	err := p.cmd.Process.Kill()
+	select {
+	case <-p.done:
+	case <-time.After(stopGrace):
+	}
+	return err
 }
 
 func buildEnv(base, clear []string, add map[string]string) []string {

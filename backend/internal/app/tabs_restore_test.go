@@ -58,9 +58,17 @@ func (r *rig) withIndex() *fakeIndex {
 	return idx
 }
 
+// rec is a record whose index says resumable (or not) explicitly.
 func rec(id, model string, resumable bool) domain.TabRecord {
+	r := recAbsent(id, model)
+	r.Resumable = &resumable
+	return r
+}
+
+// recAbsent is a record the index says nothing about resumability for.
+func recAbsent(id, model string) domain.TabRecord {
 	return domain.TabRecord{ID: id, Label: id, Project: "/p", Worktree: "/p/wt/" + id, Branch: "b/" + id,
-		ReportsDir: "/p/.bench/reports/" + id, Model: model, Isolated: true, Resumable: resumable}
+		ReportsDir: "/p/.bench/reports/" + id, Model: model, Isolated: true}
 }
 
 func TestOpenPutsTheRecord(t *testing.T) {
@@ -72,7 +80,7 @@ func TestOpenPutsTheRecord(t *testing.T) {
 	}
 	p := idx.puts[0]
 	if p.ID != id || p.Branch != "bench-go/demo" || p.Worktree != "/p/.claude/worktrees/demo" ||
-		p.ReportsDir != "/p/.bench/reports/tab1" || p.Project != "/p" || !p.Isolated || p.Resumable || p.CreatedAt.IsZero() {
+		p.ReportsDir != "/p/.bench/reports/tab1" || p.Project != "/p" || !p.Isolated || p.Resumable != nil || p.CreatedAt.IsZero() {
 		t.Fatalf("%+v", p)
 	}
 }
@@ -162,8 +170,8 @@ func TestNeverPromptedTabStartsFresh(t *testing.T) {
 	}
 }
 
-func TestTabWithAThreadResumesEvenIfNotMarked(t *testing.T) {
-	r, _ := restoreRig(t, rec("ok", "haiku", false))
+func TestTabWithAThreadResumesWhenIndexIsSilent(t *testing.T) {
+	r, _ := restoreRig(t, recAbsent("ok", "haiku"))
 	r.log.es["/p/.bench/reports/ok/thread.jsonl"] = []domain.Entry{{Kind: "user", Body: "x"}}
 	r.tabs.Restore()
 	r.tabs.Send("ok", "more", nil)
@@ -197,5 +205,17 @@ func TestRestoreCorruptIndex(t *testing.T) {
 	}
 	if len(r.tabs.List()) != 0 || len(r.changed) != 0 {
 		t.Fatal("added tabs")
+	}
+}
+
+func TestExplicitFalseBeatsTheThread(t *testing.T) {
+	r, _ := restoreRig(t, rec("ok", "haiku", false))
+	r.log.es["/p/.bench/reports/ok/thread.jsonl"] = []domain.Entry{{Kind: "user", Body: "x"}, {Kind: "reply", Body: "y"}}
+	r.tabs.Restore()
+	if err := r.tabs.Send("ok", "more", nil); err != nil {
+		t.Fatal(err)
+	}
+	if r.run.specs[0].Resume {
+		t.Fatal("resumed a conversation the index says is gone")
 	}
 }

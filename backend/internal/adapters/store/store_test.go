@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -13,11 +14,13 @@ import (
 	"github.com/jobizzness/bench/backend/internal/domain"
 )
 
+func ptr(b bool) *bool { return &b }
+
 func rec(id string) domain.TabRecord {
 	return domain.TabRecord{
 		ID: id, Label: "l-" + id, Role: "reviewer", Project: "/p", Worktree: "/p/wt/" + id, Branch: "b/" + id,
 		ReportsDir: "/p/.bench/reports/" + id, Model: "haiku", CreatedBy: "other", ReasoningEffort: "low",
-		CreatedAt: time.Date(2026, 12, 12, 10, 1, 2, 345e6, time.UTC), Isolated: true, Resumable: true, Broadcast: true,
+		CreatedAt: time.Date(2026, 12, 12, 10, 1, 2, 345e6, time.UTC), Isolated: true, Resumable: ptr(true), Broadcast: true,
 	}
 }
 
@@ -45,14 +48,14 @@ func TestPutRoundTripsAndReplacesInPlace(t *testing.T) {
 	}
 	s.Put(b)
 	all, _ := s.All()
-	if len(all) != 2 || all[0] != a || all[1] != b {
+	if len(all) != 2 || !reflect.DeepEqual(all[0], a) || !reflect.DeepEqual(all[1], b) {
 		t.Fatalf("%+v", all)
 	}
 	a2 := a
-	a2.Label, a2.Resumable, a2.Broadcast, a2.CreatedBy = "new", false, false, ""
+	a2.Label, a2.Resumable, a2.Broadcast, a2.CreatedBy = "new", ptr(false), false, ""
 	s.Put(a2)
 	all, _ = s.All()
-	if len(all) != 2 || all[0] != a2 || all[1].ID != "b" {
+	if len(all) != 2 || !reflect.DeepEqual(all[0], a2) || all[1].ID != "b" {
 		t.Fatalf("%+v", all)
 	}
 }
@@ -77,7 +80,7 @@ func TestJSONMapping(t *testing.T) {
 	// isolated absent on read means true
 	os.WriteFile(s.Path(), []byte(`[{"id":"a","label":"l","project":"p","worktree":"w","reportsDir":"r","model":"m"}]`), 0o600)
 	all, _ := s.All()
-	if !all[0].Isolated || all[0].Resumable {
+	if !all[0].Isolated || all[0].Resumable != nil {
 		t.Fatalf("%+v", all[0])
 	}
 }
@@ -85,7 +88,7 @@ func TestJSONMapping(t *testing.T) {
 func TestResumableAndRemove(t *testing.T) {
 	s := New(t.TempDir())
 	r := rec("a")
-	r.Resumable = false
+	r.Resumable = nil
 	s.Put(r)
 	s.Put(rec("b"))
 	s.MarkResumable("a")
@@ -94,8 +97,11 @@ func TestResumableAndRemove(t *testing.T) {
 	}
 	s.ClearResume("a")
 	all, _ := s.All()
-	if all[0].Resumable {
-		t.Fatal("still resumable")
+	if all[0].Resumable == nil || *all[0].Resumable {
+		t.Fatalf("want an explicit false, have %v", all[0].Resumable)
+	}
+	if !bytes.Contains(read(t, s), []byte(`"resumable": false`)) {
+		t.Fatal("false not written")
 	}
 	s.Remove("a")
 	all, _ = s.All()
@@ -237,5 +243,69 @@ func TestLatestTurn(t *testing.T) {
 	os.WriteFile(filepath.Join(d, "thread.jsonl"), nil, 0o600)
 	if got := LatestTurn(d); got != 10 {
 		t.Fatal(got)
+	}
+}
+
+func TestClearResumeIsExplicitAndDropsRuntimeSessionID(t *testing.T) {
+	s := New(t.TempDir())
+	os.WriteFile(s.Path(), []byte(`[{"id":"n","label":"l","project":"p","worktree":"w","reportsDir":"r","model":"m","resumable":true,"runtimeSessionId":"rs","spend":{"usd":2}}]`), 0o600)
+	if err := s.ClearResume("n"); err != nil {
+		t.Fatal(err)
+	}
+	var arr []map[string]json.RawMessage
+	json.Unmarshal(read(t, s), &arr)
+	if string(arr[0]["resumable"]) != "false" {
+		t.Fatalf("%s", arr[0]["resumable"])
+	}
+	if _, ok := arr[0]["runtimeSessionId"]; ok {
+		t.Fatal("runtimeSessionId kept")
+	}
+	if string(compact(t, arr[0]["spend"])) != `{"usd":2}` {
+		t.Fatal("spend changed")
+	}
+	// Absent is not the same as false: a record with no key says nothing,
+	// and clearing it says no.
+	os.WriteFile(s.Path(), []byte(`[{"id":"n","label":"l","project":"p","worktree":"w","reportsDir":"r","model":"m"}]`), 0o600)
+	if all, _ := s.All(); all[0].Resumable != nil {
+		t.Fatal("absent read as an answer")
+	}
+	s.ClearResume("n")
+	if all, _ := s.All(); all[0].Resumable == nil || *all[0].Resumable {
+		t.Fatal("clear did not write false")
+	}
+}
+
+func TestUnreadableIndexIsNotEmpty(t *testing.T) {
+	s := New(t.TempDir())
+	// A directory where the file should be: ReadFile fails, but not with ErrNotExist.
+	if err := os.Mkdir(s.Path(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var ci *CorruptIndex
+	if _, err := s.All(); !asCorrupt(err, &ci) {
+		t.Fatalf("All: %v", err)
+	}
+	if err := s.Put(rec("a")); !asCorrupt(err, &ci) {
+		t.Fatalf("Put: %v", err)
+	}
+	if fi, err := os.Stat(s.Path()); err != nil || !fi.IsDir() {
+		t.Fatal("the path was replaced")
+	}
+}
+
+func TestFailedWriteLeavesNoTempFile(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	home := t.TempDir()
+	s := New(home)
+	os.Chmod(home, 0o500)
+	defer os.Chmod(home, 0o700)
+	if err := s.Put(rec("a")); err == nil {
+		t.Fatal("write into a read-only directory succeeded")
+	}
+	os.Chmod(home, 0o700)
+	if tmps, _ := filepath.Glob(filepath.Join(home, "*.tmp")); len(tmps) != 0 {
+		t.Fatal(tmps)
 	}
 }

@@ -1,6 +1,8 @@
 package app
 
 import (
+	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -169,4 +171,134 @@ func TestStaleResumeStartsFresh(t *testing.T) {
 	if specs, _, _ := r.run.snapshot(); len(specs) != 2 {
 		t.Fatalf("%d starts", len(specs))
 	}
+}
+
+func waitTexts(t *testing.T, p *fakeProc, n int) []string {
+	t.Helper()
+	for end := time.Now().Add(3 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		if got := p.texts(); len(got) >= n {
+			return got
+		}
+	}
+	t.Fatalf("want %d texts, have %q", n, p.texts())
+	return nil
+}
+
+func TestHealResendsEveryUnansweredPromptInOrder(t *testing.T) {
+	r, _, _ := healRig("k1", "k2")
+	id := r.ready(t)
+	r.tabs.Send(id, "one", nil)
+	r.tabs.Send(id, "two", nil)
+	_, ev, p1 := r.run.snapshot()
+	sent := waitTexts(t, p1, 2)
+	// The first turn is answered, the second hits the limit.
+	ev <- domain.RunEvent{Kind: "turn-end", Subtype: "success"}
+	time.Sleep(50 * time.Millisecond)
+	ev <- limit
+	r.run.waitStarts(t, 2)
+	_, _, p2 := r.run.snapshot()
+	got := waitTexts(t, p2, 1)
+	time.Sleep(30 * time.Millisecond)
+	got = p2.texts()
+	if len(got) != 1 || got[0] != sent[1] {
+		t.Fatalf("resent %q, want only %q", got, sent[1])
+	}
+}
+
+func TestHealResendsAllWhenNothingWasAnswered(t *testing.T) {
+	r, _, _ := healRig("k1", "k2")
+	id := r.ready(t)
+	r.tabs.Send(id, "one", nil)
+	r.tabs.Send(id, "two", nil)
+	_, ev, p1 := r.run.snapshot()
+	sent := waitTexts(t, p1, 2)
+	ev <- limit
+	r.run.waitStarts(t, 2)
+	_, _, p2 := r.run.snapshot()
+	got := waitTexts(t, p2, 2)
+	if got[0] != sent[0] || got[1] != sent[1] {
+		t.Fatalf("%q != %q", got, sent)
+	}
+}
+
+func TestCrashSaysHowManyMessagesWereNotAnswered(t *testing.T) {
+	r, _, _ := healRig("k1")
+	id := r.ready(t)
+	r.tabs.Send(id, "one", nil)
+	r.tabs.Send(id, "two", nil)
+	_, ev, _ := r.run.snapshot()
+	ev <- domain.RunEvent{Kind: "exit", ExitCode: 1, Stderr: "boom"}
+	r.waitStatus(t, id, domain.StatusCrashed, "boom - 2 message(s) not answered, send again")
+	// An idle tab that dies says nothing of the kind.
+	r2, _, _ := healRig("k1")
+	id2 := r2.ready(t)
+	r2.tabs.Send(id2, "one", nil)
+	_, ev2, _ := r2.run.snapshot()
+	ev2 <- domain.RunEvent{Kind: "turn-end", Subtype: "success"}
+	r2.waitStatus(t, id2, domain.StatusAwaitingDecision, "replied")
+	ev2 <- domain.RunEvent{Kind: "exit", ExitCode: 1, Stderr: "boom"}
+	r2.waitStatus(t, id2, domain.StatusCrashed, "boom")
+	if tab, _ := r2.tabs.Get(id2); tab.Detail != "boom" {
+		t.Fatal(tab.Detail)
+	}
+	// And the dropped prompts are not resent by a later heal.
+	r2.tabs.Send(id2, "again", nil)
+	_, _, p := r2.run.snapshot()
+	if got := waitTexts(t, p, 1); len(got) != 1 {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestFailedSendLeavesTheTabCrashed(t *testing.T) {
+	r, _, _ := healRig("k1")
+	r.run.sendErrs = map[int]error{0: errors.New("broken pipe")}
+	id := r.ready(t)
+	if err := r.tabs.Send(id, "hi", nil); err == nil {
+		t.Fatal("no error")
+	}
+	tab, _ := r.tabs.Get(id)
+	if tab.Status != domain.StatusCrashed || !strings.HasPrefix(tab.Detail, "could not send: broken pipe") {
+		t.Fatalf("%s %q", tab.Status, tab.Detail)
+	}
+	// The dead process is not reused: the next message starts another.
+	r.run.sendErrs = nil
+	if err := r.tabs.Send(id, "again", nil); err != nil {
+		t.Fatal(err)
+	}
+	if specs, _, _ := r.run.snapshot(); len(specs) != 2 {
+		t.Fatalf("%d starts", len(specs))
+	}
+}
+
+func TestFailedResendAfterHealCrashesNotWorking(t *testing.T) {
+	r, _, _ := healRig("k1", "k2")
+	r.run.sendErrs = map[int]error{1: errors.New("broken pipe")}
+	id := r.ready(t)
+	r.tabs.Send(id, "hi", nil)
+	_, ev, _ := r.run.snapshot()
+	ev <- limit
+	r.waitStatus(t, id, domain.StatusCrashed, "could not send: broken pipe")
+	time.Sleep(50 * time.Millisecond)
+	if tab, _ := r.tabs.Get(id); tab.Status != domain.StatusCrashed {
+		t.Fatalf("%s %q", tab.Status, tab.Detail)
+	}
+}
+
+func TestEachKindOfHealGetsItsOwnRetry(t *testing.T) {
+	r, idx, _ := healRig("k1", "k2")
+	idx.recs = []domain.TabRecord{rec("ok", "haiku", true)}
+	r.tabs.Restore()
+	r.tabs.Send("ok", "hi", nil)
+	_, ev, _ := r.run.snapshot()
+	ev <- limit // usage limit: retried on k2, resuming
+	r.run.waitStarts(t, 2)
+	_, ev2, _ := r.run.snapshot()
+	// The resumed process finds no conversation: a stale-resume heal is still available.
+	ev2 <- domain.RunEvent{Kind: "exit", ExitCode: 1, Stderr: "No conversation found with session ID x"}
+	r.run.waitStarts(t, 3)
+	specs, _, _ := r.run.snapshot()
+	if !specs[1].Resume || specs[2].Resume {
+		t.Fatalf("%+v", specs)
+	}
+	r.waitStatus(t, "ok", domain.StatusWorking, "starting a new conversation")
 }
