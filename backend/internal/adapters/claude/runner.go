@@ -40,11 +40,15 @@ func (Runner) Start(spec domain.RunSpec, events chan<- domain.RunEvent) (app.Pro
 	if err != nil {
 		return nil, err
 	}
+	sessionFlag := "--session-id"
+	if spec.Resume {
+		sessionFlag = "--resume"
+	}
 	args := []string{
 		"-p", "--verbose",
 		"--input-format", "stream-json",
 		"--output-format", "stream-json",
-		"--session-id", spec.ID,
+		sessionFlag, spec.ID,
 		"--name", spec.Label,
 		"--model", spec.Model,
 		"--permission-mode", "acceptEdits",

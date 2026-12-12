@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,6 +17,8 @@ import (
 )
 
 type fakeSessions struct {
+	mu      sync.Mutex
+	gate    chan struct{} // when set, Send waits on it
 	opened  []app.OpenInput
 	openErr error
 	sendErr error
@@ -33,6 +36,11 @@ func (f *fakeSessions) Open(in app.OpenInput) (string, string, error) {
 	return "id1", "haiku", nil
 }
 func (f *fakeSessions) Send(id, text string, from *domain.Sender) error {
+	if f.gate != nil {
+		<-f.gate
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.sendErr != nil {
 		return f.sendErr
 	}
@@ -79,14 +87,14 @@ func TestProjects(t *testing.T) {
 func TestOpenSession(t *testing.T) {
 	f := &fakeSessions{}
 	h := build(t, f)
-	r := post(h, "/api/sessions", `{"project":"/p","label":"hello","model":"haiku","createdBy":"x"}`)
+	r := post(h, "/api/sessions", `{"project":"/r/a","label":"hello","model":"haiku","createdBy":"x"}`)
 	if r.Code != 200 || strings.TrimSpace(r.Body.String()) != `{"id":"id1","model":"haiku"}` {
 		t.Fatalf("%d %s", r.Code, r.Body)
 	}
 	if in := f.opened[0]; !in.Isolated || in.CreatedBy != "x" || in.Model != "haiku" {
 		t.Fatalf("%+v", in)
 	}
-	post(h, "/api/sessions", `{"project":"/p","label":"hello","isolated":false}`)
+	post(h, "/api/sessions", `{"project":"/r/a","label":"hello","isolated":false}`)
 	if len(f.opened) != 2 || f.opened[1].Isolated {
 		t.Fatalf("%+v", f.opened)
 	}
@@ -97,10 +105,10 @@ func TestOpenSessionRefusals(t *testing.T) {
 	h := build(t, f)
 	cases := []struct{ body, want string }{
 		{`{"label":"x"}`, `project and label are required`},
-		{`{"project":"/p"}`, `project and label are required`},
+		{`{"project":"/r/a"}`, `project and label are required`},
 		{`not json`, `project and label are required`},
-		{`{"project":"/p","label":"   "}`, `that label is empty or too long to name anything`},
-		{`{"project":"/p","label":"` + strings.Repeat("a", 81) + `"}`, `that label is empty or too long to name anything`},
+		{`{"project":"/r/a","label":"   "}`, `that label is empty or too long to name anything`},
+		{`{"project":"/r/a","label":"` + strings.Repeat("a", 81) + `"}`, `that label is empty or too long to name anything`},
 	}
 	for _, c := range cases {
 		r := post(h, "/api/sessions", c.body)
@@ -112,7 +120,7 @@ func TestOpenSessionRefusals(t *testing.T) {
 		t.Fatal("opened something")
 	}
 	f.openErr = errors.New("boom")
-	if r := post(h, "/api/sessions", `{"project":"/p","label":"x"}`); r.Code != 400 || strings.TrimSpace(r.Body.String()) != `{"error":"boom"}` {
+	if r := post(h, "/api/sessions", `{"project":"/r/a","label":"x"}`); r.Code != 400 || strings.TrimSpace(r.Body.String()) != `{"error":"boom"}` {
 		t.Fatalf("%d %s", r.Code, r.Body)
 	}
 }
@@ -213,5 +221,49 @@ func TestRosterRowKeys(t *testing.T) {
 	}
 	if got["reasoningEffort"] != "medium" || got["createdBy"] != nil || got["startedAt"] != nil || got["role"] != "specialist" {
 		t.Errorf("defaults: %s", b)
+	}
+}
+
+func TestOpenRefusesUnlistedProject(t *testing.T) {
+	f := &fakeSessions{}
+	h := build(t, f)
+	for _, p := range []string{"/etc", "/r/a/../b", "/r", "relative"} {
+		r := post(h, "/api/sessions", `{"project":"`+p+`","label":"x"}`)
+		if r.Code != 400 || strings.TrimSpace(r.Body.String()) != `{"error":"that project is not under the projects root"}` {
+			t.Errorf("%s: %d %s", p, r.Code, r.Body)
+		}
+	}
+	if len(f.opened) != 0 {
+		t.Fatal("opened a tab outside the root")
+	}
+	if r := post(h, "/api/sessions", `{"project":"/r/a/","label":"x"}`); r.Code != 200 {
+		t.Fatalf("a listed project with a trailing slash: %d %s", r.Code, r.Body)
+	}
+}
+
+// Two retries of one message arrive together: exactly one is delivered.
+func TestConcurrentDuplicateDeliversOnce(t *testing.T) {
+	f := &fakeSessions{tabs: map[string]domain.Tab{"t1": {ID: "t1"}}, gate: make(chan struct{})}
+	h := build(t, f)
+	results := make(chan string, 2)
+	for i := 0; i < 2; i++ {
+		go func() { results <- post(h, "/api/sessions/t1/message", `{"text":"x","messageId":"m1"}`).Body.String() }()
+	}
+	// The loser answers at once; the winner is parked in Send.
+	var first string
+	select {
+	case first = <-results:
+	case <-time.After(3 * time.Second):
+		t.Fatal("no duplicate answer while the first send was in flight")
+	}
+	if !strings.Contains(first, "duplicate") {
+		t.Fatalf("first answer was not the duplicate: %s", first)
+	}
+	close(f.gate)
+	<-results
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.sent) != 1 {
+		t.Fatalf("delivered %d times", len(f.sent))
 	}
 }

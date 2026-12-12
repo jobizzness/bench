@@ -31,8 +31,9 @@ func (f *fakeWT) Create(project, label, id string) (string, string, error) {
 func (f *fakeWT) Bootstrap(project, wt string) error { return nil }
 
 type fakeProc struct {
-	mu   sync.Mutex
-	sent []string
+	mu      sync.Mutex
+	sent    []string
+	stopped bool
 }
 
 func (p *fakeProc) Send(text string) error {
@@ -41,7 +42,17 @@ func (p *fakeProc) Send(text string) error {
 	p.sent = append(p.sent, text)
 	return nil
 }
-func (p *fakeProc) Stop() error { return nil }
+func (p *fakeProc) Stop() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.stopped = true
+	return nil
+}
+func (p *fakeProc) isStopped() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.stopped
+}
 func (p *fakeProc) texts() []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -54,6 +65,7 @@ type fakeRunner struct {
 	spec   domain.RunSpec
 	events chan<- domain.RunEvent
 	proc   *fakeProc
+	specs  []domain.RunSpec
 }
 
 func (r *fakeRunner) Start(spec domain.RunSpec, ev chan<- domain.RunEvent) (Process, error) {
@@ -61,17 +73,22 @@ func (r *fakeRunner) Start(spec domain.RunSpec, ev chan<- domain.RunEvent) (Proc
 	defer r.mu.Unlock()
 	r.starts++
 	r.spec, r.events, r.proc = spec, ev, &fakeProc{}
+	r.specs = append(r.specs, spec)
 	return r.proc, nil
 }
 
 type memLog struct {
-	mu sync.Mutex
-	es map[string][]domain.Entry
+	mu      sync.Mutex
+	es      map[string][]domain.Entry
+	failing bool
 }
 
 func (m *memLog) Append(p string, e domain.Entry) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.failing && e.Kind == "reply" {
+		return errors.New("disk full")
+	}
 	m.es[p] = append(m.es[p], e)
 	return nil
 }
@@ -308,8 +325,126 @@ func TestExitMidTurnCrashes(t *testing.T) {
 	if len(th) != 1 {
 		t.Fatalf("a reply was written: %+v", th)
 	}
-	if err := r.tabs.Send(id, "again", nil); !errors.Is(err, ErrNotRunning) {
+}
+
+// A crashed tab takes a new message and starts a fresh process. No turn ever
+// ended, so the CLI never saw the session: it starts rather than resumes.
+func TestCrashedTabRevivesWithoutResumeIfNoTurnEnded(t *testing.T) {
+	r := newRig()
+	id := r.ready(t)
+	r.tabs.Send(id, "hi", nil)
+	r.run.events <- domain.RunEvent{Kind: "exit", ExitCode: 3}
+	r.waitStatus(t, id, domain.StatusCrashed, "")
+	if err := r.tabs.Send(id, "again", nil); err != nil {
 		t.Fatal(err)
+	}
+	if r.run.starts != 2 || r.run.specs[1].Resume {
+		t.Fatalf("starts=%d resume=%v", r.run.starts, r.run.specs[1].Resume)
+	}
+	r.waitStatus(t, id, domain.StatusWorking, "starting")
+}
+
+func TestCrashedTabResumesAfterACompletedTurn(t *testing.T) {
+	r := newRig()
+	id := r.ready(t)
+	r.tabs.Send(id, "one", nil)
+	r.run.events <- domain.RunEvent{Kind: "turn-end", Subtype: "success"}
+	r.waitStatus(t, id, domain.StatusAwaitingDecision, "replied")
+	r.run.events <- domain.RunEvent{Kind: "exit", ExitCode: 1, Stderr: "died"}
+	r.waitStatus(t, id, domain.StatusCrashed, "died")
+	if err := r.tabs.Send(id, "two", nil); err != nil {
+		t.Fatal(err)
+	}
+	if r.run.starts != 2 || !r.run.specs[1].Resume || r.run.specs[0].Resume {
+		t.Fatalf("starts=%d specs=%+v", r.run.starts, r.run.specs)
+	}
+	if got := r.run.proc.texts(); len(got) != 1 || !strings.HasPrefix(got[0], "[bench] Turn 2.") {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestProvisioningFailedTabStillRefusesMessages(t *testing.T) {
+	r := newRig()
+	r.wt.createFn = func() error { return errors.New("x") }
+	id, _, _ := r.tabs.Open(OpenInput{Project: "/p", Label: "b", Isolated: true})
+	r.waitStatus(t, id, domain.StatusProvisioningFailed, "")
+	if err := r.tabs.Send(id, "hi", nil); !errors.Is(err, ErrNotRunning) {
+		t.Fatal(err)
+	}
+}
+
+// An error turn ends the process, so nothing queued behind it can flip the
+// tab back, and the next message starts a fresh one.
+func TestErrorTurnStopsProcess(t *testing.T) {
+	r := newRig()
+	id := r.ready(t)
+	r.tabs.Send(id, "one", nil)
+	r.tabs.Send(id, "two", nil)
+	old, oldEvents := r.run.proc, r.run.events
+	oldEvents <- domain.RunEvent{Kind: "turn-end", IsError: true, Subtype: "error_max_turns"}
+	r.waitStatus(t, id, domain.StatusCrashed, "turn failed: error_max_turns")
+	if !old.isStopped() {
+		t.Fatal("process kept alive after an error turn")
+	}
+	// The dying process's queued turn must not resurrect the tab.
+	oldEvents <- domain.RunEvent{Kind: "reply", Text: "late"}
+	oldEvents <- domain.RunEvent{Kind: "turn-end", Subtype: "success"}
+	oldEvents <- domain.RunEvent{Kind: "exit", ExitCode: -1}
+	time.Sleep(50 * time.Millisecond)
+	if tab, _ := r.tabs.Get(id); tab.Status != domain.StatusCrashed || !strings.HasPrefix(tab.Detail, "turn failed") {
+		t.Fatalf("%s %q", tab.Status, tab.Detail)
+	}
+	if th, _ := r.tabs.Thread(id); len(th) != 2 {
+		t.Fatalf("late reply written: %+v", th)
+	}
+	if err := r.tabs.Send(id, "three", nil); err != nil {
+		t.Fatalf("a crashed tab must take a message: %v", err)
+	}
+	if r.run.starts != 2 || !r.run.specs[1].Resume {
+		t.Fatalf("starts=%d", r.run.starts)
+	}
+}
+
+func TestStaleProcessEventsAreIgnored(t *testing.T) {
+	r := newRig()
+	id := r.ready(t)
+	r.tabs.Send(id, "one", nil)
+	oldEvents := r.run.events
+	oldEvents <- domain.RunEvent{Kind: "exit", ExitCode: 1}
+	r.waitStatus(t, id, domain.StatusCrashed, "")
+	r.tabs.Send(id, "two", nil)
+	oldEvents <- domain.RunEvent{Kind: "turn-end", Subtype: "success"}
+	time.Sleep(50 * time.Millisecond)
+	if tab, _ := r.tabs.Get(id); tab.Status != domain.StatusWorking {
+		t.Fatalf("a dead process's turn-end changed the tab: %s", tab.Status)
+	}
+}
+
+func TestReplySaveFailureIsSurfaced(t *testing.T) {
+	r := newRig()
+	var warned []string
+	r.tabs.d.Warn = func(m string) { warned = append(warned, m) }
+	id := r.ready(t)
+	r.tabs.Send(id, "hi", nil)
+	r.log.mu.Lock()
+	r.log.failing = true
+	r.log.mu.Unlock()
+	r.run.events <- domain.RunEvent{Kind: "reply", Text: "hello"}
+	r.waitStatus(t, id, domain.StatusWorking, "the reply was not saved: disk full")
+	r.run.events <- domain.RunEvent{Kind: "turn-end", Subtype: "success"}
+	r.waitStatus(t, id, domain.StatusAwaitingDecision, "replied, but the reply was not saved: disk full")
+	if len(warned) != 1 || !strings.Contains(warned[0], "disk full") {
+		t.Fatalf("%v", warned)
+	}
+}
+
+func TestStopAll(t *testing.T) {
+	r := newRig()
+	id := r.ready(t)
+	r.tabs.Send(id, "hi", nil)
+	r.tabs.StopAll()
+	if !r.run.proc.isStopped() {
+		t.Fatal("child still running")
 	}
 }
 

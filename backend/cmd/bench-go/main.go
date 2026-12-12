@@ -79,6 +79,7 @@ func run() error {
 		IDs:       newID,
 		Now:       time.Now,
 		Changed:   func() { roster.Changed() },
+		Warn:      func(m string) { fmt.Fprintln(os.Stderr, "bench-go:", m) },
 		MkdirAll:  func(dir string) error { return os.MkdirAll(dir, 0o755) },
 		RunSpecBase: domain.RunSpec{
 			PluginDir:   filepath.Join(repoRoot, "plugin"),
@@ -92,6 +93,7 @@ func run() error {
 		},
 	})
 	roster = app.NewRoster(tabs)
+	defer tabs.StopAll() // a daemon that dies for any reason takes its agents with it
 	hub := events.New(cfg.Token, roster)
 	srv := &http.Server{Handler: httpapi.New(cfg, roster, hub, tabs, projects.New(cfg.ProjectsRoot))}
 
@@ -107,6 +109,7 @@ func run() error {
 		return err
 	case <-stop:
 	}
+	tabs.StopAll()
 	hub.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

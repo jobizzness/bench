@@ -38,6 +38,8 @@ type TabsDeps struct {
 	Now func() time.Time
 	// Changed is called after every change to a tab's row.
 	Changed func()
+	// Warn reports something worth a log line. Optional.
+	Warn func(msg string)
 	// MkdirAll makes a directory and its parents.
 	MkdirAll func(dir string) error
 	// RunSpecBase carries PluginDir, HookCommand and the base Env every tab gets.
@@ -59,12 +61,17 @@ type tab struct {
 	worktree   string
 	proc       Process
 	cred       domain.Credential
-	turn       int // turns sent so far
-	pending    int // turns sent and not yet ended
+	turn       int    // turns sent so far
+	ended      bool   // a turn has ended on this tab's CLI session, so it can be resumed
+	saveErr    string // why the last reply was not saved, shown on the row
+	pending    int    // turns sent and not yet ended
 }
 
 // NewTabs builds the service.
 func NewTabs(d TabsDeps) *Tabs {
+	if d.Warn == nil {
+		d.Warn = func(string) {}
+	}
 	if d.Changed == nil {
 		d.Changed = func() {}
 	}
@@ -184,7 +191,7 @@ func (s *Tabs) Send(id, text string, from *domain.Sender) error {
 	s.mu.Lock()
 	st := t.Status
 	s.mu.Unlock()
-	if st != domain.StatusAwaitingDecision && st != domain.StatusWorking && st != domain.StatusDone {
+	if st != domain.StatusAwaitingDecision && st != domain.StatusWorking && st != domain.StatusDone && st != domain.StatusCrashed {
 		return ErrNotRunning
 	}
 	if from == nil {
@@ -237,6 +244,7 @@ func (s *Tabs) startProcess(t *tab) (Process, error) {
 	spec.ID, spec.Label, spec.Model, spec.Role = t.ID, t.Label, t.Model, t.Role
 	s.mu.Lock()
 	spec.Worktree = t.worktree
+	spec.Resume = t.ended
 	s.mu.Unlock()
 	spec.ReportsDir = t.reportsDir
 	spec.Env = map[string]string{}
@@ -285,17 +293,21 @@ func (s *Tabs) consume(t *tab, proc Process, cred domain.Credential, events <-ch
 	for ev := range events {
 		switch ev.Kind {
 		case "reply":
-			s.d.Threads.Append(s.threadPath(t), domain.Entry{At: s.d.Now(), Kind: "reply", Body: ev.Text})
+			// A process that has been replaced or stopped no longer speaks for the tab.
+			if !s.isCurrent(t, proc) {
+				continue
+			}
+			if err := s.d.Threads.Append(s.threadPath(t), domain.Entry{At: s.d.Now(), Kind: "reply", Body: ev.Text}); err != nil {
+				s.d.Warn(fmt.Sprintf("tab %s: could not save a reply: %v", t.ID, err))
+				s.update(t, func() {
+					t.saveErr = first(err.Error(), 200)
+					t.Detail = "the reply was not saved: " + t.saveErr
+				})
+			}
 		case "turn-end":
 			s.turnEnd(t, proc, cred, ev)
 		case "exit":
-			s.mu.Lock()
-			current := t.proc == proc
-			if current {
-				t.proc, t.pending = nil, 0
-			}
-			s.mu.Unlock()
-			if current {
+			if s.detach(t, proc) {
 				detail := lastLine(ev.Stderr)
 				if detail == "" {
 					detail = fmt.Sprintf("process exited (%d)", ev.ExitCode)
@@ -307,35 +319,77 @@ func (s *Tabs) consume(t *tab, proc Process, cred domain.Credential, events <-ch
 	}
 }
 
+func (s *Tabs) isCurrent(t *tab, proc Process) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return t.proc == proc
+}
+
+// detach forgets proc if it is still the tab's process, and says whether it was.
+func (s *Tabs) detach(t *tab, proc Process) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if t.proc != proc {
+		return false
+	}
+	t.proc, t.pending = nil, 0
+	return true
+}
+
 func (s *Tabs) turnEnd(t *tab, proc Process, cred domain.Credential, ev domain.RunEvent) {
-	if ev.IsError && domain.IsUsageLimit(ev.Subtype+" "+ev.Text) {
-		if cred.ID != "" {
-			s.d.Creds.ReportExhausted(cred.ID, ev.Text)
+	if !s.isCurrent(t, proc) {
+		return
+	}
+	s.mu.Lock()
+	t.ended = true
+	s.mu.Unlock()
+	if ev.IsError {
+		// A failed turn ends the process: later messages start a fresh one,
+		// resuming this conversation, rather than queueing behind a dead turn.
+		if !s.detach(t, proc) {
+			return
 		}
-		s.mu.Lock()
-		if t.proc == proc {
-			t.proc, t.pending = nil, 0
-		}
-		s.mu.Unlock()
 		proc.Stop()
-		s.update(t, func() {
-			t.Status, t.Detail, t.StartedAt = domain.StatusCrashed, "usage limit: "+first(ev.Text, 200), nil
-		})
+		detail := "turn failed: " + ev.Subtype
+		if domain.IsUsageLimit(ev.Subtype + " " + ev.Text) {
+			if cred.ID != "" {
+				s.d.Creds.ReportExhausted(cred.ID, ev.Text)
+			}
+			detail = "usage limit: " + first(ev.Text, 200)
+		}
+		s.update(t, func() { t.Status, t.Detail, t.StartedAt = domain.StatusCrashed, detail, nil })
 		return
 	}
 	s.update(t, func() {
 		if t.pending > 0 {
 			t.pending--
 		}
-		switch {
-		case ev.IsError:
-			t.Status, t.Detail, t.StartedAt = domain.StatusCrashed, "turn failed: "+ev.Subtype, nil
-		case t.pending > 0:
-			// Another turn is already queued behind this one.
-		default:
-			t.Status, t.Detail, t.StartedAt = domain.StatusAwaitingDecision, "replied", nil
+		if t.pending > 0 {
+			return // another turn is already queued behind this one
+		}
+		t.Status, t.StartedAt = domain.StatusAwaitingDecision, nil
+		t.Detail = "replied"
+		if t.saveErr != "" {
+			t.Detail = "replied, but the reply was not saved: " + t.saveErr
+			t.saveErr = ""
 		}
 	})
+}
+
+// StopAll stops every running agent process, for shutdown.
+func (s *Tabs) StopAll() {
+	s.mu.Lock()
+	var procs []Process
+	for _, t := range s.tabs {
+		if t.proc != nil {
+			procs = append(procs, t.proc)
+			t.proc = nil
+		}
+	}
+	s.mu.Unlock()
+	for _, p := range procs {
+		p.Stop()
+	}
 }
 
 // Thread returns a tab's conversation.

@@ -135,3 +135,14 @@ func TestCrashReportsStderr(t *testing.T) {
 		t.Fatalf("%+v", e)
 	}
 }
+
+func TestResumeUsesResumeFlag(t *testing.T) {
+	s := spec
+	s.Resume = true
+	_, _, out := start(t, "", s)
+	got := strings.Split(waitFile(t, out+".args"), "\n")
+	joined := strings.Join(got, "\n")
+	if !strings.Contains(joined, "--resume\nsid\n") || strings.Contains(joined, "--session-id") {
+		t.Fatalf("args: %s", joined)
+	}
+}

@@ -6,6 +6,8 @@ type RunSpec struct {
 	Role                                                           Role
 	Env                                                            map[string]string
 	ClearEnv                                                       []string
+	// Resume continues the CLI session ID names, instead of starting it.
+	Resume bool
 }
 
 // RunEvent is something an agent process did. Kind is "reply", "turn-end" or "exit".

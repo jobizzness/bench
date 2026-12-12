@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -72,7 +73,10 @@ type sessionRoutes struct {
 	seen map[string]time.Time // messageId -> when it was delivered
 }
 
-func (s *sessionRoutes) duplicate(id string) bool {
+// reserve claims a messageId for delivery. It returns false when the id was
+// already claimed within the window, so two concurrent retries cannot both
+// deliver.
+func (s *sessionRoutes) reserve(id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()
@@ -81,13 +85,17 @@ func (s *sessionRoutes) duplicate(id string) bool {
 			delete(s.seen, k)
 		}
 	}
-	_, dup := s.seen[id]
-	return dup
+	if _, dup := s.seen[id]; dup {
+		return false
+	}
+	s.seen[id] = now
+	return true
 }
 
-func (s *sessionRoutes) remember(id string) {
+// release gives a claim back, when delivery failed and a retry should go through.
+func (s *sessionRoutes) release(id string) {
 	s.mu.Lock()
-	s.seen[id] = time.Now()
+	delete(s.seen, id)
 	s.mu.Unlock()
 }
 
@@ -127,6 +135,18 @@ func (s *sessionRoutes) serve(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
+// listed reports whether path is one of the projects Bench knows. Unlike
+// Node, which opens any path, Go only opens tabs in the projects root.
+func (s *sessionRoutes) listed(project string) bool {
+	list, _ := s.projects.List()
+	for _, p := range list {
+		if filepath.Clean(p.Path) == filepath.Clean(project) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *sessionRoutes) open(w http.ResponseWriter, r *http.Request) {
 	body := readBody(r)
 	project, label := str(body["project"]), str(body["label"])
@@ -136,6 +156,10 @@ func (s *sessionRoutes) open(w http.ResponseWriter, r *http.Request) {
 	}
 	if !domain.LabelUsable(label) {
 		writeError(w, http.StatusBadRequest, app.ErrBadLabel.Error())
+		return
+	}
+	if !s.listed(project) {
+		writeError(w, http.StatusBadRequest, "that project is not under the projects root")
 		return
 	}
 	in := app.OpenInput{
@@ -165,7 +189,8 @@ func (s *sessionRoutes) message(w http.ResponseWriter, r *http.Request, id strin
 		return
 	}
 	messageID, _ := body["messageId"].(string)
-	if messageID != "" && s.duplicate(id+"\x00"+messageID) {
+	key := id + "\x00" + messageID
+	if messageID != "" && !s.reserve(key) {
 		writeJSON(w, http.StatusOK, struct {
 			OK        bool `json:"ok"`
 			Duplicate bool `json:"duplicate"`
@@ -179,6 +204,9 @@ func (s *sessionRoutes) message(w http.ResponseWriter, r *http.Request, id strin
 		}
 	}
 	err := s.sessions.Send(id, text, from)
+	if err != nil && messageID != "" {
+		s.release(key)
+	}
 	switch {
 	case errors.Is(err, app.ErrNoTab):
 		writeError(w, http.StatusNotFound, "no such session")
@@ -189,9 +217,6 @@ func (s *sessionRoutes) message(w http.ResponseWriter, r *http.Request, id strin
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err.Error())
 	default:
-		if messageID != "" {
-			s.remember(id + "\x00" + messageID)
-		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	}
 }
