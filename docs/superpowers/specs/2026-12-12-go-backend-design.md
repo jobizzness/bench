@@ -52,7 +52,8 @@ affect the current", "built over time from an epic".
   - Tabs: worktrees use their own branch prefix (`bench-go/<label>-<id>`), so
     they can't collide with Node's `bench/…` branches.
   - What runs inside a Go tab: every Claude process Go spawns gets
-    `BENCH_HOME=~/.bench-go`, `BENCH_COCKPIT_PORT=7421` and `BENCH_TOKEN`. So
+    `BENCH_HOME=~/.bench-go`, `BENCH_COCKPIT_PORT=7421`,
+    `BENCH_URL=http://127.0.0.1:7421`, `BENCH_SESSION_ID` and `BENCH_TOKEN`. So
     the existing Node `bench` CLI and `bench-hook` (both already read these)
     talk to the Go daemon, never to the running Node Bench. The plugin's
     `bench new/tell/close` therefore staff Go tabs from day one, and slice 7
