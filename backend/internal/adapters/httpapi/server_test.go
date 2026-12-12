@@ -20,7 +20,7 @@ func setup(t *testing.T) http.Handler {
 	os.WriteFile(filepath.Join(client, "app.js"), []byte("1"), 0o644)
 	os.WriteFile(filepath.Join(dir, "go.mod"), []byte("secret"), 0o644)
 	ev := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("events!")) })
-	return New(config.Config{ClientDir: client, Token: "tok"}, app.NewRoster(app.EmptyStore{}), ev)
+	return New(config.Config{ClientDir: client, Token: "tok"}, app.NewRoster(app.EmptyStore{}), ev, &fakeSessions{}, fakeProjects{})
 }
 
 func do(h http.Handler, method, url string, hdr map[string]string) *httptest.ResponseRecorder {

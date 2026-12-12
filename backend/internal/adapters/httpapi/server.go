@@ -3,6 +3,7 @@ package httpapi
 import (
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/jobizzness/bench/backend/internal/adapters/wire"
 	"github.com/jobizzness/bench/backend/internal/app"
@@ -14,7 +15,8 @@ import (
 // Only the CORS preflight, /events (which checks its own token), the shell
 // and the static table answer without a token. Every other path, known or
 // not, is behind it, as in Node.
-func New(cfg config.Config, roster *app.Roster, events http.Handler) http.Handler {
+func New(cfg config.Config, roster *app.Roster, events http.Handler, sessions Sessions, projects app.Projects) http.Handler {
+	routes := &sessionRoutes{sessions: sessions, projects: projects, seen: map[string]time.Time{}}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
 		setCORS(w.Header(), origin)
@@ -35,6 +37,9 @@ func New(cfg config.Config, roster *app.Roster, events http.Handler) http.Handle
 		}
 		if !config.TokenEqual(tok, cfg.Token) {
 			writeError(w, http.StatusUnauthorized, "unauthorized")
+			return
+		}
+		if routes.serve(w, r) {
 			return
 		}
 		switch {
