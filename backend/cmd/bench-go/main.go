@@ -21,6 +21,7 @@ import (
 	"github.com/jobizzness/bench/backend/internal/adapters/lock"
 	"github.com/jobizzness/bench/backend/internal/adapters/nodekeys"
 	"github.com/jobizzness/bench/backend/internal/adapters/projects"
+	"github.com/jobizzness/bench/backend/internal/adapters/store"
 	"github.com/jobizzness/bench/backend/internal/adapters/threadlog"
 	"github.com/jobizzness/bench/backend/internal/app"
 	"github.com/jobizzness/bench/backend/internal/config"
@@ -60,6 +61,8 @@ func run() error {
 	}
 	defer release()
 
+	index := store.New(cfg.Home)
+
 	ln, err := net.Listen("tcp", net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)))
 	if err != nil {
 		return err
@@ -71,16 +74,19 @@ func run() error {
 	}
 	var roster *app.Roster
 	tabs := app.NewTabs(app.TabsDeps{
-		Worktrees: git.New(),
-		Runner:    claude.New(),
-		Threads:   threadlog.New(),
-		Creds:     nodekeys.New(nodeURL, filepath.Join(userHome, ".bench", "token")),
-		Projects:  projects.New(cfg.ProjectsRoot),
-		IDs:       newID,
-		Now:       time.Now,
-		Changed:   func() { roster.Changed() },
-		Warn:      func(m string) { fmt.Fprintln(os.Stderr, "bench-go:", m) },
-		MkdirAll:  func(dir string) error { return os.MkdirAll(dir, 0o755) },
+		Worktrees:  git.New(),
+		Runner:     claude.New(),
+		Threads:    threadlog.New(),
+		Creds:      nodekeys.New(nodeURL, filepath.Join(userHome, ".bench", "token")),
+		Projects:   projects.New(cfg.ProjectsRoot),
+		IDs:        newID,
+		Now:        time.Now,
+		Changed:    func() { roster.Changed() },
+		Warn:       func(m string) { fmt.Fprintln(os.Stderr, "bench-go:", m) },
+		MkdirAll:   func(dir string) error { return os.MkdirAll(dir, 0o755) },
+		Index:      index,
+		Exists:     func(p string) bool { _, err := os.Stat(p); return err == nil },
+		LatestTurn: store.LatestTurn,
 		RunSpecBase: domain.RunSpec{
 			PluginDir:   filepath.Join(repoRoot, "plugin"),
 			HookCommand: "node " + filepath.Join(repoRoot, "dist", "daemon", "hooks", "bench-hook.js"),
@@ -93,6 +99,13 @@ func run() error {
 		},
 	})
 	roster = app.NewRoster(tabs)
+	if err := tabs.Restore(); err != nil {
+		var corrupt *store.CorruptIndex
+		if errors.As(err, &corrupt) {
+			return fmt.Errorf("the tab index at %s could not be read: %s. Not starting, so nothing overwrites it.", corrupt.Path, corrupt.Detail)
+		}
+		return err
+	}
 	defer tabs.StopAll() // a daemon that dies for any reason takes its agents with it
 	hub := events.New(cfg.Token, roster)
 	srv := &http.Server{Handler: httpapi.New(cfg, roster, hub, tabs, projects.New(cfg.ProjectsRoot))}
