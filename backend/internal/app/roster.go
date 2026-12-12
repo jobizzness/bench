@@ -30,6 +30,8 @@ func (r *Roster) List() []domain.Tab {
 }
 
 // Subscribe registers fn for change notifications and returns its unsubscribe.
+// Changed calls fn synchronously, so fn must return promptly: hand off, never
+// wait on a slow consumer.
 func (r *Roster) Subscribe(fn func([]domain.Tab)) (unsubscribe func()) {
 	r.mu.Lock()
 	id := r.next

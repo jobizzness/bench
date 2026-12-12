@@ -50,9 +50,36 @@ func TestShellAndStatic(t *testing.T) {
 func TestNoTraversal(t *testing.T) {
 	h := setup(t)
 	for _, p := range []string{"/../go.mod", "/etc/passwd", "/nope.js", "/%2e%2e/go.mod", "/icons/../go.mod"} {
-		if r := do(h, "GET", p, nil); r.Code != 404 || strings.Contains(r.Body.String(), "secret") {
+		if r := do(h, "GET", p, map[string]string{"x-bench-token": "tok"}); r.Code != 404 || strings.Contains(r.Body.String(), "secret") {
 			t.Fatalf("%s: %d %q", p, r.Code, r.Body.String())
 		}
+		if r := do(h, "GET", p, nil); r.Code != 401 || strings.Contains(r.Body.String(), "secret") {
+			t.Fatalf("%s without token: %d %q", p, r.Code, r.Body.String())
+		}
+	}
+}
+
+func TestEveryOtherPathNeedsToken(t *testing.T) {
+	h := setup(t)
+	for _, p := range []string{"/nope", "/report/1", "/api/usage", "/manifest.webmanifest", "/anything/at/all"} {
+		r := do(h, "GET", p, nil)
+		if r.Code != 401 || strings.TrimSpace(r.Body.String()) != `{"error":"unauthorized"}` {
+			t.Fatalf("%s: %d %q", p, r.Code, r.Body.String())
+		}
+		if r := do(h, "GET", p, map[string]string{"x-bench-token": "wrong"}); r.Code != 401 {
+			t.Fatalf("%s wrong token: %d", p, r.Code)
+		}
+	}
+	r := do(h, "GET", "/nope", map[string]string{"x-bench-token": "tok"})
+	if r.Code != 404 || r.Header().Get("content-type") != "application/json" || strings.TrimSpace(r.Body.String()) != `{"error":"not found"}` {
+		t.Fatalf("%d %q", r.Code, r.Body.String())
+	}
+}
+
+func TestManifestPlain501(t *testing.T) {
+	r := do(setup(t), "GET", "/manifest.webmanifest?token=tok", nil)
+	if r.Code != 501 || strings.HasPrefix(r.Header().Get("content-type"), "application/json") {
+		t.Fatalf("%d %v", r.Code, r.Header())
 	}
 }
 

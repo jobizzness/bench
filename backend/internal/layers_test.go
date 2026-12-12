@@ -6,39 +6,52 @@ import (
 	"testing"
 )
 
-func deps(t *testing.T, pkg string) []string {
+const mod = "github.com/jobizzness/bench/backend/internal"
+
+func goList(t *testing.T, args ...string) []string {
 	t.Helper()
-	out, err := exec.Command("go", "list", "-deps", pkg).Output()
+	out, err := exec.Command("go", append([]string{"list"}, args...)...).Output()
 	if err != nil {
-		t.Fatalf("go list %s: %v", pkg, err)
+		t.Fatalf("go list %v: %v", args, err)
 	}
 	return strings.Fields(string(out))
 }
 
 func TestLayers(t *testing.T) {
-	allowedDomain := map[string]bool{"errors": true, "strings": true, "time": true}
-	for _, d := range deps(t, "github.com/jobizzness/bench/backend/internal/domain") {
-		if strings.Contains(d, ".") || strings.Contains(d, "/internal/") {
-			if strings.HasSuffix(d, "/internal/domain") {
-				continue
-			}
-			t.Errorf("domain imports %s", d)
-		}
-	}
-	_ = allowedDomain
 	// domain's direct imports must be value packages only.
-	out, err := exec.Command("go", "list", "-f", "{{join .Imports \"\\n\"}}", "github.com/jobizzness/bench/backend/internal/domain").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, imp := range strings.Fields(string(out)) {
+	allowedDomain := map[string]bool{"errors": true, "strings": true, "time": true}
+	for _, imp := range goList(t, "-f", `{{join .Imports "\n"}}`, mod+"/domain") {
 		if !allowedDomain[imp] {
 			t.Errorf("domain imports %s", imp)
 		}
 	}
-	for _, d := range deps(t, "github.com/jobizzness/bench/backend/internal/app") {
+	// app depends on neither an adapter nor the outside world.
+	for _, d := range goList(t, "-deps", mod+"/app") {
 		if strings.Contains(d, "/internal/adapters") || d == "net/http" || d == "os/exec" || d == "os" {
 			t.Errorf("app depends on %s", d)
+		}
+	}
+}
+
+// Adapters depend inward, never sideways. adapters/wire is the shared wire
+// shapes package and the one adapter the others may import; it must itself
+// import no adapter.
+func TestAdaptersDoNotImportEachOther(t *testing.T) {
+	const prefix = mod + "/adapters/"
+	out, err := exec.Command("go", "list", "-f", `{{.ImportPath}}|{{join .Imports " "}}`, mod+"/adapters/...").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		pkg, imports, _ := strings.Cut(row, "|")
+		for _, imp := range strings.Fields(imports) {
+			if !strings.HasPrefix(imp, prefix) || imp == pkg {
+				continue
+			}
+			if imp == prefix+"wire" && pkg != prefix+"wire" {
+				continue
+			}
+			t.Errorf("%s imports adapter %s", pkg, imp)
 		}
 	}
 }

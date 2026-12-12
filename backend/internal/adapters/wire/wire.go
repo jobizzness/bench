@@ -1,10 +1,10 @@
-// Package httpapi serves the cockpit and the JSON routes, with the same
-// shapes as src/daemon/server.ts.
-package httpapi
+// Package wire holds the JSON shapes shared by the adapters, identical to
+// the Node daemon's (src/shared/types.ts). It imports only the domain, so
+// adapters can share it without importing each other.
+package wire
 
 import (
 	"encoding/json"
-	"net/http"
 
 	"github.com/jobizzness/bench/backend/internal/domain"
 )
@@ -53,16 +53,15 @@ func Rows(tabs []domain.Tab) []RosterRow {
 	return rows
 }
 
-func writeJSON(w http.ResponseWriter, status int, body any) {
-	b, err := json.Marshal(body)
-	if err != nil {
-		status, b = http.StatusInternalServerError, []byte(`{"error":"internal error"}`)
-	}
-	w.Header().Set("content-type", "application/json")
-	w.WriteHeader(status)
-	w.Write(b)
+type rosterMessage struct {
+	Type            string      `json:"type"`
+	Rows            []RosterRow `json:"rows"`
+	PinnedKeyNotice *struct{}   `json:"pinnedKeyNotice"`
+	SelfUpdate      *struct{}   `json:"selfUpdate"`
 }
 
-func writeError(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, map[string]string{"error": msg})
+// RosterMessage is the /events message carrying the roster.
+func RosterMessage(tabs []domain.Tab) []byte {
+	b, _ := json.Marshal(rosterMessage{Type: "roster", Rows: Rows(tabs)})
+	return b
 }

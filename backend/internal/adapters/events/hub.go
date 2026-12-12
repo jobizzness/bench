@@ -3,17 +3,19 @@ package events
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"sync"
 	"time"
 
 	"github.com/coder/websocket"
 
-	"github.com/jobizzness/bench/backend/internal/adapters/httpapi"
+	"github.com/jobizzness/bench/backend/internal/adapters/wire"
 	"github.com/jobizzness/bench/backend/internal/app"
+	"github.com/jobizzness/bench/backend/internal/config"
 	"github.com/jobizzness/bench/backend/internal/domain"
 )
+
+const writeTimeout = 5 * time.Second
 
 // Hub is the /events handler.
 type Hub struct {
@@ -29,18 +31,6 @@ func New(token string, roster *app.Roster) *Hub {
 	return &Hub{token: token, roster: roster, conns: map[*websocket.Conn]struct{}{}}
 }
 
-type rosterMessage struct {
-	Type            string              `json:"type"`
-	Rows            []httpapi.RosterRow `json:"rows"`
-	PinnedKeyNotice *struct{}           `json:"pinnedKeyNotice"`
-	SelfUpdate      *struct{}           `json:"selfUpdate"`
-}
-
-func encode(tabs []domain.Tab) []byte {
-	b, _ := json.Marshal(rosterMessage{Type: "roster", Rows: httpapi.Rows(tabs)})
-	return b
-}
-
 // ServeHTTP upgrades the request. A wrong or missing token gets 1008.
 func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// The token is the guard, as with Node's ws, which checks no Origin: the
@@ -49,34 +39,58 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	if r.URL.Query().Get("token") != h.token {
+	if !config.TokenEqual(r.URL.Query().Get("token"), h.token) {
 		c.Close(websocket.StatusPolicyViolation, "unauthorized")
 		return
 	}
 	h.mu.Lock()
 	h.conns[c] = struct{}{}
 	h.mu.Unlock()
+
+	ctx, cancel := context.WithCancel(r.Context())
+	// dirty holds at most one pending "the roster changed" mark. The writer
+	// reads the roster when it writes, so what goes out is always the latest,
+	// never an older snapshot overtaking a newer one, and a slow client can
+	// only ever have one write outstanding; Changed never waits on it.
+	dirty := make(chan struct{}, 1)
+	mark := func() {
+		select {
+		case dirty <- struct{}{}:
+		default:
+		}
+	}
+	unsub := h.roster.Subscribe(func([]domain.Tab) { mark() })
+
+	var writer sync.WaitGroup
+	writer.Add(1)
+	go func() {
+		defer writer.Done()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-dirty:
+			}
+			wctx, wcancel := context.WithTimeout(ctx, writeTimeout)
+			err := c.Write(wctx, websocket.MessageText, wire.RosterMessage(h.roster.List()))
+			wcancel()
+			if err != nil {
+				c.CloseNow()
+				return
+			}
+		}
+	}()
+
 	defer func() {
+		unsub()
+		cancel()
+		writer.Wait()
 		h.mu.Lock()
 		delete(h.conns, c)
 		h.mu.Unlock()
 	}()
 
-	ctx := r.Context()
-	var wmu sync.Mutex
-	send := func(tabs []domain.Tab) {
-		wctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		wmu.Lock()
-		defer wmu.Unlock()
-		if c.Write(wctx, websocket.MessageText, encode(tabs)) != nil {
-			c.CloseNow()
-		}
-	}
-	// Subscribe before the first send so no change falls between them.
-	unsub := h.roster.Subscribe(send)
-	defer unsub()
-	send(h.roster.List())
+	mark() // the first snapshot goes through the same path as every later one
 
 	// Reading is what notices the client going away and answers pings.
 	for {

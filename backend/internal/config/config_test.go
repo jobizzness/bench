@@ -61,7 +61,15 @@ func TestTrimsExistingToken(t *testing.T) {
 }
 
 func TestBadPort(t *testing.T) {
-	if _, err := Load(envOf(map[string]string{"BENCH_PORT": "x", "BENCH_HOME": t.TempDir()}), "/u", "/r"); err == nil {
-		t.Fatal("want error")
+	for _, p := range []string{"x", "0", "-1", "65536"} {
+		if _, err := Load(envOf(map[string]string{"BENCH_PORT": p, "BENCH_HOME": t.TempDir()}), "/u", "/r"); err == nil {
+			t.Fatalf("BENCH_PORT=%s: want error", p)
+		}
+	}
+}
+
+func TestTokenEqual(t *testing.T) {
+	if !TokenEqual("abc", "abc") || TokenEqual("abd", "abc") || TokenEqual("", "abc") || TokenEqual("abcd", "abc") {
+		t.Fatal("TokenEqual wrong")
 	}
 }

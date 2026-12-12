@@ -3,6 +3,7 @@ package config
 
 import (
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"fmt"
 	"os"
@@ -37,7 +38,7 @@ func Load(env func(string) string, userHome string, repoRoot string) (Config, er
 	}
 	if p := env("BENCH_PORT"); p != "" {
 		n, err := strconv.Atoi(p)
-		if err != nil || n < 0 || n > 65535 {
+		if err != nil || n < 1 || n > 65535 {
 			return Config{}, fmt.Errorf("BENCH_PORT %q is not a port number", p)
 		}
 		c.Port = n
@@ -70,4 +71,9 @@ func loadToken(path string) (string, error) {
 		return "", err
 	}
 	return tok, nil
+}
+
+// TokenEqual compares a presented token with the real one in constant time.
+func TokenEqual(got, want string) bool {
+	return subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
 }
