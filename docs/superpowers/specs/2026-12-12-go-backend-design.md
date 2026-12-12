@@ -51,12 +51,38 @@ affect the current", "built over time from an epic".
     takes `~/.bench/daemon.lock`, and keeps its own token.
   - Tabs: worktrees use their own branch prefix (`bench-go/<label>-<id>`), so
     they can't collide with Node's `bench/…` branches.
+  - What runs inside a Go tab: every Claude process Go spawns gets
+    `BENCH_HOME=~/.bench-go`, `BENCH_COCKPIT_PORT=7421` and `BENCH_TOKEN`. So
+    the existing Node `bench` CLI and `bench-hook` (both already read these)
+    talk to the Go daemon, never to the running Node Bench. The plugin's
+    `bench new/tell/close` therefore staff Go tabs from day one, and slice 7
+    rewrites the CLI in Go rather than enabling it.
+  - Until slice 5, Go answers the hook's `/turn-check` with "nothing to
+    check" (200), so the report gate never blocks a Go tab on a missing
+    route. Commit attribution keeps working because the hook enforces it
+    locally.
 - **Wire compatibility.** The cockpit is the contract. Go answers the same
   routes with the same JSON shapes as `src/daemon/server.ts`, and pushes the
-  same `/events` socket messages (`{type:"roster", rows, …}`, `{type:"edit", …}`).
-  The shapes are the TypeScript types in `src/shared/types.ts`. Routes Go
-  doesn't support yet answer `501 {"error":"not in the Go daemon yet"}`, so
-  the cockpit shows an error instead of hanging.
+  same `/events` socket messages (`{type:"roster", rows, pinnedKeyNotice,
+  selfUpdate}`, where the last two are `null` until their slices, and
+  `{type:"edit", …}`). The cockpit gets its roster only from that socket,
+  not from `GET /api/roster`. The shapes are the TypeScript types in
+  `src/shared/types.ts`. Unsupported `/api/…` routes answer
+  `501 {"error":"not in the Go daemon yet"}`, so the cockpit shows an error
+  instead of hanging. Non-JSON routes (report HTML, images, blobs, gated by
+  `?token=`) return a plain 501 until their slice.
+- **The cockpit Go serves** is `dist/client` built from the same `go` branch
+  checkout as the daemon (`pnpm build` there), never the running Node
+  install's. That way the cockpit and the shapes Go implements always come
+  from the same commit.
+- **Claude only, concretely.** A create request for any model that isn't a
+  direct Claude model (a `/` OpenRouter id, or a Devin, Gemini or Antigravity
+  id) falls back to that role's direct Claude model. If the role has none,
+  the request is refused with 400. Roles (`src/shared/roles.ts`: model
+  defaults and system-prompt text) are ported as data in slice 2.
+- **Projects.** `GET /api/projects` behaves like Node's: the folders under
+  `BENCH_PROJECTS_ROOT`, default `/var/www`. It's part of slice 2, because
+  the new-tab dialog needs it.
 - **Claude is a CLI process.** As today, each tab runs `claude -p` with
   `--input-format stream-json --output-format stream-json --verbose`,
   `--session-id`/`--resume`, `--model`, `--permission-mode acceptEdits`,
@@ -73,8 +99,9 @@ affect the current", "built over time from an epic".
    developer).** Its own port, home and branch. It becomes the default when it
    covers daily use.
 2. **Go in front, Node behind.** Go owns port 7420 and forwards unknown
-   routes to Node. Rejected: Claude tabs in Go and other tabs in Node would
-   share the roster, the lock and the relay for weeks.
+   routes to Node. Rejected: one tab list, one cockpit socket and one web
+   relay would be split across two processes for weeks. Each feature would
+   have to merge state from both.
 3. **Go as a helper Node calls.** Rejected: it never makes Go the backend.
 
 ## Layout
@@ -117,11 +144,12 @@ is a PR into `go` that ends usable.
 
 1. **Skeleton.** `backend/` module, layers and the dependency test. Config
    (port 7421, `~/.bench-go`), token, and serving the built cockpit from
-   `dist/client`. `GET /api/roster` returns `{rows:[]}`, and `/events` sends an
-   empty roster. A `make`/`pnpm` script builds it. Done when: the local cockpit
-   opens at `:7421` and shows an empty bench.
-2. **A Claude tab, one turn.** `POST /api/sessions` (Claude models only,
-   isolated worktree), the Claude runner and codec, and
+   `dist/client`. `/events` sends an empty roster, and `GET /api/roster`
+   returns `{rows:[]}` for `bench` CLI parity. A `make`/`pnpm` script builds it.
+   Done when: the local cockpit opens at `:7421` and shows an empty bench.
+2. **A Claude tab, one turn.** `GET /api/projects`, `POST /api/sessions`
+   (Claude only as above, roles as data, isolated worktree), the Claude
+   runner and codec with the tab env described under Constraints, and
    `POST /api/sessions/{id}/message`. Status moves provisioning → working →
    done, and roster pushes go out on each change. Replies are written to the
    thread file, and `GET /api/sessions/{id}/thread` serves them. Done when: the
@@ -136,15 +164,17 @@ is a PR into `go` that ends usable.
    decision routes, `answer`, and the report-required gate hook.
 6. **Hooks and gates.** `bench-hook` in Go (commit attribution, report check,
    shell-edit detection) and the `edit` events for VS Code.
-7. **The CLI.** `bench new / tell / close / publish` talking to whichever
-   daemon `BENCH_PORT` points at, so specialists inside Go tabs can staff
-   sub-agents.
+7. **The CLI in Go.** A Go `bench` binary replacing `src/cli`. It reads the
+   same `BENCH_HOME`, `BENCH_COCKPIT_PORT`, `BENCH_URL` and `BENCH_TOKEN`. Until
+   then, the Node CLI already works against Go (see Constraints).
 8. **Spend and usage.** The rest of the routes the cockpit calls on load.
 9. **Web cockpit relay** (Firestore mirror, commands, listen) and push.
-10. **Cutover.** Go takes port 7420 and `~/.bench`, after a one-time migration
-    of `sessions.json` that Node can't run while Go holds the lock. Self-update
-    builds Go. Merge `go` into `main`. Node stays one release as a fallback,
-    then goes.
+10. **Cutover.** Stop Node, then start Go on port 7420 with `~/.bench`. Go
+    reads Node's `sessions.json`. Claude rows restore. Rows for runners Go
+    doesn't have yet stay in the index untouched and show as cold, with
+    "not in the Go daemon yet", so nothing is lost and switching back to Node
+    still works. Self-update builds Go. Merge `go` into `main`. Node stays one
+    release as a fallback, then goes.
 
 Other runners (Devin, Gemini, Antigravity, OpenRouter) are separate epics
 once slice 4 lands.
@@ -156,7 +186,10 @@ once slice 4 lands.
   recorded stream-json transcripts.
 - `backend/contract`: the same HTTP and socket scenarios run against Node and
   Go, with JSON compared after volatile fields (ids, timestamps) are masked.
-  That's the evidence a route is "done".
+  That's the evidence a route is "done". Both daemons get the fake `claude`
+  by putting it first on `PATH` and giving each its own temp
+  `BENCH_HOME` and port. Node needs no change on `main`. Non-JSON routes
+  get status and content-type checks only.
 - A real Claude turn is checked by hand at the end of slice 2, with a cheap
   model.
 
@@ -175,6 +208,12 @@ once slice 4 lands.
   in the developer's projects; this is my reading.
 - The slice order above. Restart survival comes before stop/close because
   losing tabs is the worst failure.
+- Go tabs reuse the Node `bench` CLI and `bench-hook`, pointed at Go through
+  their env, until slices 6 and 7 replace them.
+- Non-Claude model requests fall back to the role's Claude model.
+- **Credentials (open to the developer):** Go tabs use this machine's own
+  `claude` login. Bench's managed Anthropic keys, rotation and pinning stay
+  Node-only until a later slice.
 - The epic and issues are created on GitHub (`jobizzness/bench`) once this
   design is approved.
 
