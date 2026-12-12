@@ -44,3 +44,11 @@ type Entry struct {
 	Body string
 	From *Sender
 }
+
+// TabRecord is what the index keeps of a tab, so it survives a restart.
+type TabRecord struct {
+	ID, Label, Role, Project, Worktree, Branch, ReportsDir, Model, CreatedBy, ReasoningEffort string
+	Port                                                                                      int
+	CreatedAt                                                                                 time.Time
+	Resumable, Isolated, Broadcast                                                            bool
+}
