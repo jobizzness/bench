@@ -34,11 +34,15 @@ type fakeProc struct {
 	mu      sync.Mutex
 	sent    []string
 	stopped bool
+	sendErr error
 }
 
 func (p *fakeProc) Send(text string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.sendErr != nil {
+		return p.sendErr
+	}
 	p.sent = append(p.sent, text)
 	return nil
 }
@@ -66,13 +70,15 @@ type fakeRunner struct {
 	events chan<- domain.RunEvent
 	proc   *fakeProc
 	specs  []domain.RunSpec
+	// sendErrs fails Send on the nth process started, counting from 0.
+	sendErrs map[int]error
 }
 
 func (r *fakeRunner) Start(spec domain.RunSpec, ev chan<- domain.RunEvent) (Process, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.starts++
-	r.spec, r.events, r.proc = spec, ev, &fakeProc{}
+	r.spec, r.events, r.proc = spec, ev, &fakeProc{sendErr: r.sendErrs[r.starts-1]}
 	r.specs = append(r.specs, spec)
 	return r.proc, nil
 }

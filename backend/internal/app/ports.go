@@ -46,3 +46,15 @@ type Credentials interface {
 	Borrow() domain.Credential
 	ReportExhausted(id, said string)
 }
+
+// TabIndex is the roster on disk, so tabs outlive the daemon.
+type TabIndex interface {
+	All() ([]domain.TabRecord, error)
+	// Put adds a record, or replaces the one with the same id in place.
+	Put(domain.TabRecord) error
+	// MarkResumable records that the CLI now holds a conversation for the tab.
+	MarkResumable(id string) error
+	// ClearResume records that it does not.
+	ClearResume(id string) error
+	Remove(id string) error
+}

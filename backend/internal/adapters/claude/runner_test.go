@@ -146,3 +146,15 @@ func TestResumeUsesResumeFlag(t *testing.T) {
 		t.Fatalf("args: %s", joined)
 	}
 }
+
+func TestStopWaitsForTheProcessToExit(t *testing.T) {
+	p, _, _ := start(t, "", spec)
+	if err := p.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-p.done:
+	default:
+		t.Fatal("Stop returned while the process was still running")
+	}
+}

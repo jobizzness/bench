@@ -44,3 +44,14 @@ type Entry struct {
 	Body string
 	From *Sender
 }
+
+// TabRecord is what the index keeps of a tab, so it survives a restart.
+type TabRecord struct {
+	ID, Label, Role, Project, Worktree, Branch, ReportsDir, Model, CreatedBy, ReasoningEffort string
+	Port                                                                                      int
+	CreatedAt                                                                                 time.Time
+	Isolated, Broadcast                                                                       bool
+	// Resumable is nil when the index says nothing. False is an answer: the
+	// CLI holds no conversation for this tab.
+	Resumable *bool
+}
