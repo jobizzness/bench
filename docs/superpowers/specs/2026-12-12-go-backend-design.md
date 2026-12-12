@@ -1,6 +1,6 @@
 # Bench in Go — design
 
-Status: draft for approval · 2026-12-12
+Status: approved 2026-12-12 · credentials decided by the developer
 
 ## Intent
 
@@ -47,8 +47,9 @@ affect the current", "built over time from an epic".
     and shared shapes stay current. Go code lives under `backend/`, a folder
     nothing on `main` touches, so those merges don't conflict.
   - Runtime: port `7421` (`BENCH_PORT` overrides it) and home `~/.bench-go`
-    (`BENCH_HOME` overrides it). It never reads or writes `~/.bench`, never
-    takes `~/.bench/daemon.lock`, and keeps its own token.
+    (`BENCH_HOME` overrides it). It never writes `~/.bench`, never takes
+    `~/.bench/daemon.lock`, and keeps its own token. The one thing it reads
+    there is Node's token, to borrow a credential (below).
   - Tabs: worktrees use their own branch prefix (`bench-go/<label>-<id>`), so
     they can't collide with Node's `bench/…` branches.
   - What runs inside a Go tab: every Claude process Go spawns gets
@@ -84,6 +85,25 @@ affect the current", "built over time from an epic".
 - **Projects.** `GET /api/projects` behaves like Node's: the folders under
   `BENCH_PROJECTS_ROOT`, default `/var/www`. It's part of slice 2, because
   the new-tab dialog needs it.
+- **Credentials work the way Node's do (the developer's decision).** Node
+  spawns each Claude tab with the active managed key from the developer's
+  Bench profile (`CLAUDE_CODE_OAUTH_TOKEN` for a setup-token,
+  `ANTHROPIC_API_KEY` for a console key, never both, with the other one
+  cleared). It moves on to the next key when one is exhausted, honours the
+  pin set in the Profile dialog, and uses the machine's own `claude` login
+  only when there's no managed key.
+  - **Until slice 10:** Go borrows exactly that key from the running Node
+    daemon through the route Node already has for other programs on this
+    machine (`GET /api/anthropic-keys/active`, loopback only, #174). When a
+    Go tab hits a usage limit, Go reports it through
+    `POST /api/anthropic-keys/exhausted` so that Node rotates, then retries
+    on the next lent key. Pinning, checks and rotation therefore stay
+    identical, because Node is still doing them. If Node isn't running, or
+    lends nothing, the tab uses the machine's `claude` login, which is the
+    same fallback Node uses.
+  - **Slice 10** ports the whole thing into Go (profile key sync from
+    Firestore, checks, usage windows, rotation, pin, lending), so that Go
+    no longer needs Node.
 - **Claude is a CLI process.** As today, each tab runs `claude -p` with
   `--input-format stream-json --output-format stream-json --verbose`,
   `--session-id`/`--resume`, `--model`, `--permission-mode acceptEdits`,
@@ -169,8 +189,12 @@ is a PR into `go` that ends usable.
    same `BENCH_HOME`, `BENCH_COCKPIT_PORT`, `BENCH_URL` and `BENCH_TOKEN`. Until
    then, the Node CLI already works against Go (see Constraints).
 8. **Spend and usage.** The rest of the routes the cockpit calls on load.
-9. **Web cockpit relay** (Firestore mirror, commands, listen) and push.
-10. **Cutover.** Stop Node, then start Go on port 7420 with `~/.bench`. Go
+9. **Web cockpit relay** (Firestore mirror, commands, listen) and push,
+   including the signed-in Firebase identity that slice 10 reuses.
+10. **Credentials in Go.** Profile key sync, checks, usage windows, rotation,
+    pin, and the lending route itself, plus the Profile dialog's key routes.
+    After this, Go stops borrowing from Node.
+11. **Cutover.** Stop Node, then start Go on port 7420 with `~/.bench`. Go
     reads Node's `sessions.json`. Claude rows restore. Rows for runners Go
     doesn't have yet stay in the index untouched and show as cold, with
     "not in the Go daemon yet", so nothing is lost and switching back to Node
@@ -200,6 +224,8 @@ once slice 4 lands.
 - Claude only to start.
 - Built over weeks from an epic, starting small.
 - Its own branch; the current Bench must not be affected.
+- Credentials are obtained the same way Node gets them. Borrowing from Node
+  until slice 10 is my call for how to do that without sharing state.
 
 ## My calls (correct any)
 
@@ -212,9 +238,6 @@ once slice 4 lands.
 - Go tabs reuse the Node `bench` CLI and `bench-hook`, pointed at Go through
   their env, until slices 6 and 7 replace them.
 - Non-Claude model requests fall back to the role's Claude model.
-- **Credentials (open to the developer):** Go tabs use this machine's own
-  `claude` login. Bench's managed Anthropic keys, rotation and pinning stay
-  Node-only until a later slice.
 - The epic and issues are created on GitHub (`jobizzness/bench`) once this
   design is approved.
 
