@@ -7,7 +7,8 @@ import { eventsUrl, linkIsStale, routeSession, setActiveMachine } from "../api.j
 import { shouldReconnect } from "../reconnect.js";
 import { firebaseApp, firestore } from "../firebase-app.js";
 import {
-  watchMachines, watchMachineRoster, machineIsAsleep, type RemoteMachine, type MachineRoster,
+  watchMachines, watchMachineRoster, machineIsAsleep, mergeMachineRosters, sessionOwners,
+  type RemoteMachine, type MachineRoster,
 } from "../remote-roster.js";
 import { heartbeat, stopWatching, deviceId, HEARTBEAT_MS } from "../remote-presence.js";
 import { useLocalMachineId } from "./useLocalMachineId.js";
@@ -189,7 +190,7 @@ function useRemoteRoster(watching: string | null): {
    * so a watched live turn heartbeated every two seconds instead of every
    * sixty: ~1,800 writes an hour where the design budgets 60.
    */
-  const watchedOwner = watching === null ? null : machineOwning(byMachine, watching);
+  const watchedOwner = watching === null ? null : machineOwning(byMachine, machines, watching);
   const beatState = useRef({ watching, watchedOwner, machines });
   beatState.current = { watching, watchedOwner, machines };
   const lastSentWatching = useRef(new Map<string, string | null>());
@@ -267,19 +268,11 @@ function useRemoteRoster(watching: string | null): {
     }
   }, [db, uid, local.settled, machineKey, watching, watchedOwner]);
 
-  const rows = useMemo(() => {
-    const now = Date.now();
-    const flat: RosterRow[] = [];
-    for (const [machineId, roster] of byMachine) {
-      const machine = machines.find((m) => m.id === machineId);
-      if (!machine || uid === null) continue;
-      const asleep = machineIsAsleep(machine, now);
-      for (const row of roster.rows) {
-        flat.push({ ...row, machine: { id: machine.id, name: machine.name, asleep } });
-      }
-    }
-    return flat;
-  }, [byMachine, machines, uid]);
+  // Deduped by session id - see `mergeMachineRosters` and #213.
+  const rows = useMemo(
+    () => (uid === null ? [] : mergeMachineRosters(byMachine, machines, Date.now())),
+    [byMachine, machines, uid],
+  );
 
   const wakingMachines = useMemo(() => {
     const now = Date.now();
@@ -296,12 +289,13 @@ function useRemoteRoster(watching: string | null): {
 
 /** Which of the currently-mirrored machines a session actually belongs to,
  * so a heartbeat's `watching` field never names a session to a machine that
- * does not have it. */
-function machineOwning(byMachine: Map<string, MachineRoster>, sessionId: string): string | null {
-  for (const [machineId, roster] of byMachine) {
-    if (roster.rows.some((r) => r.id === sessionId)) return machineId;
-  }
-  return null;
+ * does not have it. When two machines mirror it, the fresher one - the same
+ * rule the merged rows use, so the heartbeat goes to the machine whose row
+ * is on screen, not to a dead entry (#213). */
+function machineOwning(
+  byMachine: Map<string, MachineRoster>, machines: readonly RemoteMachine[], sessionId: string,
+): string | null {
+  return sessionOwners(byMachine, machines).get(sessionId)?.id ?? null;
 }
 
 /**

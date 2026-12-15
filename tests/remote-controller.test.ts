@@ -39,9 +39,15 @@ function fakeBackend() {
       return new Response("{}", { status: 200 });
     }
     const doc = docs.get(path);
-    return doc
-      ? new Response(JSON.stringify(doc), { status: 200 })
-      : new Response("{}", { status: 404 });
+    if (doc) return new Response(JSON.stringify(doc), { status: 200 });
+    // A collection: its direct children, as a REST list answers.
+    const children = [...docs].filter(([p]) => p.startsWith(path + "/") && !p.slice(path.length + 1).includes("/"));
+    if (children.length > 0) {
+      return new Response(JSON.stringify({
+        documents: children.map(([p, d]) => ({ name: `projects/x/databases/(default)/documents/${p}`, fields: d.fields })),
+      }), { status: 200 });
+    }
+    return new Response("{}", { status: 404 });
   }) as unknown as typeof fetch;
 
   return { fetchImpl, docs, calls };
@@ -381,5 +387,89 @@ describe("turning remote off", () => {
     // Firestore still has the document - deregistering it could not reach the
     // network, and "off" locally still had to happen anyway.
     expect(backend.docs.has("users/u1/machines/" + connected.machineId)).toBe(true);
+  });
+});
+
+describe("a laptop that lost its identity file (#213)", () => {
+  /** Ages a stored machine document, as if its daemon stopped beating `ms` ago. */
+  function age(docs: Map<string, Doc>, path: string, ms: number): void {
+    const doc = docs.get(path) as { fields: Record<string, unknown> };
+    doc.fields.lastSeen = { integerValue: String(Date.now() - ms) };
+  }
+
+  it("re-signing in leaves one machine document, not two - and takes the old mirror with it", async () => {
+    const dir = await home();
+    const backend = fakeBackend();
+    const first = await controller(dir, backend.fetchImpl).connect("rt-0", "u1");
+    const old = "users/u1/machines/" + first.machineId;
+    backend.docs.set(old + "/mirror/roster", { fields: { payload: { stringValue: "[]" } } });
+    age(backend.docs, old, 14 * 60_000);
+
+    // The identity file is gone, so this daemon has no idea which id it had.
+    const fresh = await home();
+    const second = await controller(fresh, backend.fetchImpl).connect("rt-0", "u1");
+
+    expect(second.machineId).not.toBe(first.machineId);
+    const machines = [...backend.docs.keys()].filter((p) => /^users\/u1\/machines\/[^/]+$/.test(p));
+    expect(machines).toEqual(["users/u1/machines/" + second.machineId]);
+    expect(backend.docs.has(old + "/mirror/roster")).toBe(false);
+  });
+
+  it("leaves a different laptop with the same hostname alone while it is running", async () => {
+    const backend = fakeBackend();
+    const other = await controller(await home(), backend.fetchImpl).connect("rt-0", "u1");
+    const mine = await controller(await home(), backend.fetchImpl).connect("rt-0", "u1");
+
+    expect(backend.docs.has("users/u1/machines/" + other.machineId)).toBe(true);
+    expect(backend.docs.has("users/u1/machines/" + mine.machineId)).toBe(true);
+  });
+
+  it("leaves a stale machine with a different hostname alone", async () => {
+    const backend = fakeBackend();
+    const other = await controller(await home(), backend.fetchImpl, { hostname: "desktop" }).connect("rt-0", "u1");
+    age(backend.docs, "users/u1/machines/" + other.machineId, 60 * 60_000);
+    await controller(await home(), backend.fetchImpl).connect("rt-0", "u1");
+
+    expect(backend.docs.has("users/u1/machines/" + other.machineId)).toBe(true);
+  });
+
+  it("looks again once the old document has had time to go stale", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const backend = fakeBackend();
+      const first = await controller(await home(), backend.fetchImpl).connect("rt-0", "u1");
+      const old = "users/u1/machines/" + first.machineId;
+      // A quick restart: the old document is still fresh when the new daemon connects.
+      await controller(await home(), backend.fetchImpl, { sweepRetryMs: 1_000 }).connect("rt-0", "u1");
+      expect(backend.docs.has(old)).toBe(true);
+
+      age(backend.docs, old, 10 * 60_000);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(backend.docs.has(old)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("turning remote off when the first delete fails (#213)", () => {
+  it("tries the machine document once more before letting the identity go", async () => {
+    const dir = await home();
+    const backend = fakeBackend();
+    let failures = 1;
+    const flaky = (async (url: string, init?: RequestInit) => {
+      if (init?.method === "DELETE" && /machines\/[^/]+$/.test(url) && failures > 0) {
+        failures -= 1;
+        throw new Error("blip");
+      }
+      return (backend.fetchImpl as unknown as (u: string, i?: RequestInit) => Promise<Response>)(url, init);
+    }) as unknown as typeof fetch;
+
+    const remote = controller(dir, flaky);
+    const connected = await remote.connect("rt-0", "u1");
+    await remote.disconnect();
+
+    expect(loadIdentity(dir)).toBeNull();
+    expect(backend.docs.has("users/u1/machines/" + connected.machineId)).toBe(false);
   });
 });

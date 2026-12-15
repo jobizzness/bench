@@ -6,7 +6,9 @@ import {
 } from "./identity-file.js";
 import { RefreshRejected, Refresher } from "./token-refresh.js";
 import { firestoreClient, type FirestoreClient } from "./firestore-rest.js";
-import { deregisterMachine, heartbeat, registerMachine } from "./machine.js";
+import {
+  MACHINE_STALE_MS, deregisterMachine, heartbeat, registerMachine, removeStaleTwins,
+} from "./machine.js";
 import { RemoteBridge } from "./bridge.js";
 import { FirestoreListener } from "./firestore-listen.js";
 import type { LocalCaller } from "./command-runner.js";
@@ -43,6 +45,9 @@ export interface RemoteControllerOptions {
   version: string;
   fetchImpl?: typeof fetch;
   heartbeatMs?: number;
+  /** How long after connecting to look for this laptop's stale machine
+   * documents a second time. For tests. */
+  sweepRetryMs?: number;
   /** For tests: the machine name and platform this "laptop" reports as. */
   hostname?: string;
   platform?: string;
@@ -93,6 +98,7 @@ export class RemoteController implements RemoteControllerLike {
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private bridge: RemoteBridge | null = null;
   private resumeTimer: ReturnType<typeof setTimeout> | null = null;
+  private sweepTimer: ReturnType<typeof setTimeout> | null = null;
 
   private readonly hostnameValue: string;
   private readonly platformValue: string;
@@ -196,12 +202,23 @@ export class RemoteController implements RemoteControllerLike {
         // not only its own document. Before deregistering the machine
         // itself, since `wipe()` addresses paths under it.
         await this.bridge?.wipe();
-        await deregisterMachine(this.client, this.identity.uid, this.identity.machineId);
       } catch {
-        // The local side of "off" still has to happen even if the network
-        // does not cooperate - a machine document nobody can reach is not
-        // worse than one that outlives the account that owned it.
+        // Best-effort: what matters for the cockpit is the machine document
+        // below, since it only draws rows for machines that still have one.
       }
+      // Once more if the first attempt fails: the identity file is about to
+      // go, and with it this daemon's only record of the id. If both fail the
+      // next sign-in on this laptop still finds the document by hostname and
+      // removes it - see `removeStaleTwins` (#213).
+      const { uid, machineId } = this.identity;
+      const client = this.client;
+      await deregisterMachine(client, uid, machineId)
+        .catch(() => deregisterMachine(client, uid, machineId))
+        .catch((error: unknown) => {
+          // The local side of "off" still has to happen even if the network
+          // does not cooperate.
+          process.stderr.write(`bench: could not remove this machine's document while turning remote off: ${String(error)}\n`);
+        });
     }
     this.teardown();
     clearIdentity(this.opts.home);
@@ -213,7 +230,7 @@ export class RemoteController implements RemoteControllerLike {
       throw new Error("remote is not on");
     }
     this.machineName = name;
-    await heartbeat(this.client, this.identity.uid, this.identity.machineId, name, this.platformValue, this.opts.version);
+    await heartbeat(this.client, this.identity.uid, this.identity.machineId, name, this.platformValue, this.opts.version, this.hostnameValue);
     return this.state();
   }
 
@@ -225,6 +242,8 @@ export class RemoteController implements RemoteControllerLike {
   private teardown(): void {
     if (this.resumeTimer) clearTimeout(this.resumeTimer);
     this.resumeTimer = null;
+    if (this.sweepTimer) clearTimeout(this.sweepTimer);
+    this.sweepTimer = null;
     this.refresher?.stop();
     this.refresher = null;
     this.client = null;
@@ -307,6 +326,7 @@ export class RemoteController implements RemoteControllerLike {
         platform: this.platformValue,
         version: this.opts.version,
         lastSeen: Date.now(),
+        host: this.hostnameValue,
       });
     } catch (error) {
       // The ID token is good - refresher.start() above already proved that -
@@ -316,6 +336,16 @@ export class RemoteController implements RemoteControllerLike {
       this.machineName ??= this.hostnameValue;
       process.stderr.write(`bench: could not register this machine yet: ${String(error)}\n`);
     }
+
+    // Twice: now, and again once a document this laptop's previous daemon
+    // was still heartbeating a moment ago has had time to go stale. A quick
+    // restart with a lost identity file is the case the second pass is for.
+    await this.sweepTwins();
+    this.sweepTimer = setTimeout(() => {
+      this.sweepTimer = null;
+      void this.sweepTwins();
+    }, this.opts.sweepRetryMs ?? MACHINE_STALE_MS + HEARTBEAT_MS);
+    this.sweepTimer.unref?.();
 
     const interval = this.opts.heartbeatMs ?? HEARTBEAT_MS;
     this.heartbeatTimer = setInterval(() => { void this.beat(); }, interval);
@@ -330,10 +360,28 @@ export class RemoteController implements RemoteControllerLike {
     this.opts.onClient?.(this.client, identity.uid);
   }
 
+  /** This laptop's earlier machine documents, removed - see
+   * `removeStaleTwins` (#213). Never throws: a sweep that cannot reach
+   * Firestore leaves the cockpit no worse than before, and the client
+   * dedupes the rows either way. */
+  private async sweepTwins(): Promise<void> {
+    if (this.identity === null || this.client === null) return;
+    try {
+      const removed = await removeStaleTwins(this.client, this.identity.uid, {
+        machineId: this.identity.machineId, host: this.hostnameValue, platform: this.platformValue,
+      });
+      if (removed.length > 0) {
+        process.stdout.write(`bench: removed ${removed.length} stale machine document(s) this laptop left behind\n`);
+      }
+    } catch (error) {
+      process.stderr.write(`bench: could not check for stale machine documents: ${String(error)}\n`);
+    }
+  }
+
   private async beat(): Promise<void> {
     if (this.identity === null || this.client === null || this.machineName === null) return;
     try {
-      await heartbeat(this.client, this.identity.uid, this.identity.machineId, this.machineName, this.platformValue, this.opts.version);
+      await heartbeat(this.client, this.identity.uid, this.identity.machineId, this.machineName, this.platformValue, this.opts.version, this.hostnameValue);
     } catch {
       // A missed heartbeat is not remote going off - the refresher is the
       // thing that decides that, and it has its own retry.

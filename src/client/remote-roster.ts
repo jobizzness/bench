@@ -64,6 +64,49 @@ export function machineIsAsleep(machine: RemoteMachine, now: number): boolean {
   return now - machine.lastSeen > MACHINE_ASLEEP_MS;
 }
 
+/**
+ * Which machine each mirrored session belongs to: one owner per session id,
+ * the machine with the freshest `lastSeen` when more than one mirrors it.
+ *
+ * Two machines carrying the same session is never two specialists - it is
+ * one laptop that minted a new machine id and left its old document (and
+ * that document's `mirror/roster`) behind on the account (#213). Rendering
+ * both shows every specialist twice, and a heartbeat sent to the dead one
+ * goes nowhere. Only machines still in `machines` count, matching what the
+ * merged roster draws.
+ */
+export function sessionOwners(
+  byMachine: ReadonlyMap<string, MachineRoster>, machines: readonly RemoteMachine[],
+): Map<string, RemoteMachine> {
+  const owners = new Map<string, RemoteMachine>();
+  for (const [machineId, roster] of byMachine) {
+    const machine = machines.find((m) => m.id === machineId);
+    if (!machine) continue;
+    for (const row of roster.rows) {
+      const current = owners.get(row.id);
+      if (!current || machine.lastSeen > current.lastSeen) owners.set(row.id, machine);
+    }
+  }
+  return owners;
+}
+
+/** Every machine's mirrored rows as one list, each session once - from the
+ * machine `sessionOwners` picks - and tagged with that machine. */
+export function mergeMachineRosters(
+  byMachine: ReadonlyMap<string, MachineRoster>, machines: readonly RemoteMachine[], now: number,
+): RosterRow[] {
+  const owners = sessionOwners(byMachine, machines);
+  const flat: RosterRow[] = [];
+  for (const [machineId, roster] of byMachine) {
+    for (const row of roster.rows) {
+      const machine = owners.get(row.id);
+      if (machine?.id !== machineId) continue;
+      flat.push({ ...row, machine: { id: machine.id, name: machine.name, asleep: machineIsAsleep(machine, now) } });
+    }
+  }
+  return flat;
+}
+
 /** What a session's detail mirror carries - see `mirror-writer.ts`'s
  * `readDetail`. Everything else a session's row needs (`activity`,
  * `latestReportSeq`) is already on the roster row itself. */

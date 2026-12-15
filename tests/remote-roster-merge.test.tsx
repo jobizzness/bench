@@ -342,3 +342,52 @@ describe("routing latch (#126)", () => {
 });
 
 
+
+describe("the same session mirrored by two machine documents (#213)", () => {
+  /**
+   * One laptop that minted a new machine id leaves its old document - and
+   * that document's `mirror/roster` - on the account. A cockpit with no
+   * local rows to dedupe against used to draw every specialist twice.
+   */
+  it("shows the session once, owned by the machine seen most recently", async () => {
+    currentUser.value = { uid: "u1" };
+    mount();
+    await act(async () => {});
+    const now = Date.now();
+    emitCollection("users/u1/machines", [
+      { id: "m-old", data: { name: "workstation", lastSeen: now - 14 * 60_000 } },
+      { id: "m-new", data: { name: "workstation", lastSeen: now } },
+    ]);
+    await act(async () => {});
+    const payload = encode([{ id: "s1", broadcast: true } as any, { id: "s2", broadcast: true } as any]);
+    emitDoc("users/u1/machines/m-old/mirror/roster", { payload });
+    emitDoc("users/u1/machines/m-new/mirror/roster", { payload });
+    await act(async () => {});
+
+    expect(latest?.rows.map((r) => r.id)).toEqual(["s1", "s2"]);
+    expect(latest?.rows.every((r) => r.machine.id === "m-new" && r.machine.asleep === false)).toBe(true);
+    expect(getSessionMachine("s1")).toEqual({ uid: "u1", machineId: "m-new" });
+  });
+
+  it("sends the watched session's heartbeat to the live machine, not the stale one", async () => {
+    currentUser.value = { uid: "u1" };
+    mount("s1");
+    await act(async () => {});
+    const now = Date.now();
+    // The stale entry listed first - the order the old code trusted.
+    emitCollection("users/u1/machines", [
+      { id: "m-old", data: { name: "workstation", lastSeen: now - 14 * 60_000 } },
+      { id: "m-new", data: { name: "workstation", lastSeen: now } },
+    ]);
+    await act(async () => {});
+    const payload = encode([{ id: "s1", broadcast: true } as any]);
+    emitDoc("users/u1/machines/m-old/mirror/roster", { payload });
+    emitDoc("users/u1/machines/m-new/mirror/roster", { payload });
+    await act(async () => {});
+
+    const watched = (updateDocMock.mock.calls as any[])
+      .filter((call) => call[2].watching === "s1")
+      .map((call) => call[0].path);
+    expect(watched).toEqual(["users/u1/machines/m-new/presence/state"]);
+  });
+});
