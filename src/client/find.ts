@@ -51,8 +51,14 @@ function rank(project: string, rows: readonly RosterRow[], query: string): numbe
  * By name, so a project is where it was the last time you looked: arrival
  * order moved them whenever a machine reported in before another. A query
  * puts the best answer first instead, since the first is what Enter opens.
+ * A project in `folded` sinks below the open ones (#220): folding says "not
+ * now", and a one-line group left in the middle only pushes the open ones
+ * down. Callers pass no `folded` while the list is narrowed, since every
+ * group is drawn open then.
  */
-export function groupRows(rows: readonly RosterRow[], query = ""): Array<[string, RosterRow[]]> {
+export function groupRows(
+  rows: readonly RosterRow[], query = "", folded: ReadonlySet<string> = new Set(),
+): Array<[string, RosterRow[]]> {
   const groups = new Map<string, RosterRow[]>();
   for (const row of rows) {
     const held = groups.get(row.project);
@@ -62,6 +68,7 @@ export function groupRows(rows: readonly RosterRow[], query = ""): Array<[string
   const typed = query.trim() !== "";
   return [...groups.entries()].sort(([a, rowsA], [b, rowsB]) =>
     (typed ? rank(a, rowsA, query) - rank(b, rowsB, query) : 0)
+    || Number(folded.has(a)) - Number(folded.has(b))
     || projectName(a).localeCompare(projectName(b), undefined, { sensitivity: "base", numeric: true })
     || a.localeCompare(b));
 }
