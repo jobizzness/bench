@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { AttachmentRef, Spend } from "../shared/types.js";
 import type { NudgeState } from "../shared/nudge.js";
 import { runtimeFor } from "./session.js";
+import { retireRecord } from "./retired-models.js";
 
 /**
  * The index is on disk but unreadable. Thrown rather than swallowed: every
@@ -244,6 +245,24 @@ export class SessionStore {
     });
   }
 
+  /**
+   * Move every specialist stored on a model Bench no longer ships onto the
+   * default one - see retired-models.ts. Written once, at load, so the
+   * record means what the daemon will actually run from then on. Returns
+   * what moved, for the daemon's log.
+   */
+  async retireModels(): Promise<{ id: string; label: string; was: string; now: string }[]> {
+    return this.change(async () => {
+      const all = await this.all();
+      const moved = all.flatMap((record) => {
+        const was = retireRecord(record);
+        return was === null ? [] : [{ id: record.id, label: record.label, was, now: record.model }];
+      });
+      if (moved.length > 0) await this.write(all);
+      return moved;
+    });
+  }
+
   async rememberRuntimeSessionId(id: string, runtimeSessionId: string): Promise<void> {
     return this.change(async () => {
       const all = await this.all();
@@ -324,8 +343,8 @@ export class SessionStore {
         // A conversation belongs to the runtime that holds it. Crossing to a
         // different one leaves `resumable` pointing at a conversation the new
         // runtime has never heard of - Claude refuses outright ("No
-        // conversation found with session ID"), Devin quietly starts over
-        // while the roster still claims the old history (#113). Changing
+        // conversation found with session ID"), another runtime quietly
+        // starts over while the roster still claims the old history. Changing
         // model within a runtime (opus -> sonnet) is not this: the transcript
         // is still there, so `resumable` is left alone.
         if (runtimeFor(record.model) !== runtimeFor(model)) record.resumable = false;

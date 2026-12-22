@@ -1,9 +1,10 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { mkdtemp, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SessionRegistry } from "../src/daemon/registry.js";
 import { SessionStore } from "../src/daemon/store.js";
+import { DEFAULT_MODEL } from "../src/shared/models.js";
 import { waitFor } from "./helpers/wait-for.js";
 
 async function setup() {
@@ -68,13 +69,12 @@ describe("moving a specialist to another model", () => {
     expect(registry.list().find((r) => r.id === id)!.model).toBe("opus");
   });
 
-  it("accepts devin without needing an OpenRouter key — it is a local runtime", async () => {
-    // This is the failure mode #108 exists to prevent: a Devin id shaped
-    // `devin/something` would be treated as proxied and throw before starting.
-    // A bare `devin` id has no slash, so viaFor returns undefined immediately.
+  it("refuses devin and devin:<family> - Devin was removed (#218)", async () => {
     const { registry, id } = await setup();
-    await registry.setModel(id, "devin");
-    expect(registry.list().find((r) => r.id === id)!.model).toBe("devin");
+    for (const model of ["devin", "devin:adaptive", "devin:opus"]) {
+      await expect(registry.setModel(id, model)).rejects.toThrow(/not a model this bench offers/);
+    }
+    expect(registry.list().find((r) => r.id === id)!.model).toBe("opus");
   });
 
   it("says nothing and does nothing when it is already on that model", async () => {
@@ -90,46 +90,6 @@ describe("moving a specialist to another model", () => {
 });
 
 describe("moving a specialist across a runtime boundary (#113)", () => {
-  it("clears resumable and the runtime session id going from devin to a Claude model", async () => {
-    const { registry, store, id } = await setup();
-    await registry.setModel(id, "devin");
-
-    // A finished Devin turn: something to resume, on Devin's own id.
-    const entry = (registry as any).entries.get(id);
-    entry.resumable = true;
-    entry.runtimeSessionId = "devin-conversation-1";
-
-    await registry.setModel(id, "sonnet");
-
-    expect(entry.resumable).toBe(false);
-    expect(entry.runtimeSessionId).toBeUndefined();
-    await waitFor(
-      async () => ((await store.all()).find((r) => r.id === id)?.resumable === false ? true : null),
-      "resumable cleared on disk",
-    );
-    const onDisk = (await store.all()).find((r) => r.id === id)!;
-    expect(onDisk.resumable).toBe(false);
-    expect(onDisk.runtimeSessionId).toBeUndefined();
-  });
-
-  it("clears resumable going from a Claude model to devin", async () => {
-    const { registry, store, id } = await setup();
-
-    // A finished Claude turn: something to resume, no runtime session id -
-    // Claude resumes off the bench id, not one of its own.
-    const entry = (registry as any).entries.get(id);
-    entry.resumable = true;
-
-    await registry.setModel(id, "devin");
-
-    expect(entry.resumable).toBe(false);
-    await waitFor(
-      async () => ((await store.all()).find((r) => r.id === id)?.resumable === false ? true : null),
-      "resumable cleared on disk",
-    );
-    expect((await store.all()).find((r) => r.id === id)!.resumable).toBe(false);
-  });
-
   it("keeps resumable when the model change stays within a runtime", async () => {
     // opus -> sonnet is still Claude on both sides, so the transcript the CLI
     // holds is still one the new process can resume - this is the behaviour
@@ -144,80 +104,6 @@ describe("moving a specialist across a runtime boundary (#113)", () => {
     expect(entry.resumable).toBe(true);
     await waitFor(
       async () => ((await store.all()).find((r) => r.id === id)?.model === "sonnet" ? true : null),
-      "model written to disk",
-    );
-    expect((await store.all()).find((r) => r.id === id)!.resumable).toBe(true);
-  });
-
-  it("keeps resumable moving between two Devin families (#114) — both still devin", async () => {
-    // devin:adaptive -> devin:opus is the move #114 exists to make possible.
-    // Both sides are the "devin" runtime, so this must read exactly like
-    // opus -> sonnet above: a change within a runtime, not a crossing.
-    const { registry, store, id } = await setup();
-    await registry.setModel(id, "devin:adaptive");
-    // `store` is a second SessionStore handle on the same file, its own
-    // write queue - it must not touch disk until the registry's internal
-    // store has actually finished the write `setModel` above only started.
-    await waitFor(
-      async () => ((await store.all()).find((r) => r.id === id)?.model === "devin:adaptive" ? true : null),
-      "first model change written to disk",
-    );
-    await store.markResumable(id);
-    const entry = (registry as any).entries.get(id);
-    entry.resumable = true;
-    entry.runtimeSessionId = "devin-conversation-1";
-
-    await registry.setModel(id, "devin:opus");
-
-    expect(entry.resumable).toBe(true);
-    expect(entry.runtimeSessionId).toBe("devin-conversation-1");
-    await waitFor(
-      async () => ((await store.all()).find((r) => r.id === id)?.model === "devin:opus" ? true : null),
-      "model written to disk",
-    );
-    expect((await store.all()).find((r) => r.id === id)!.resumable).toBe(true);
-  });
-
-  it("clears resumable moving from a Devin family to a Claude model", async () => {
-    const { registry, store, id } = await setup();
-    await registry.setModel(id, "devin:adaptive");
-    const entry = (registry as any).entries.get(id);
-    entry.resumable = true;
-    entry.runtimeSessionId = "devin-conversation-1";
-
-    await registry.setModel(id, "sonnet");
-
-    expect(entry.resumable).toBe(false);
-    expect(entry.runtimeSessionId).toBeUndefined();
-    await waitFor(
-      async () => ((await store.all()).find((r) => r.id === id)?.resumable === false ? true : null),
-      "resumable cleared on disk",
-    );
-  });
-
-  it("keeps resumable moving from the bare account default onto a named family", async () => {
-    // Bare `devin` and `devin:adaptive` are both the "devin" runtime — moving
-    // between them is choosing a model within it, the same as opus -> sonnet,
-    // not the crossing #113 guards against.
-    const { registry, store, id } = await setup();
-    await registry.setModel(id, "devin");
-    // See the note in the previous test: `store` is a second write queue on
-    // the same file and must wait for the registry's own write to land.
-    await waitFor(
-      async () => ((await store.all()).find((r) => r.id === id)?.model === "devin" ? true : null),
-      "first model change written to disk",
-    );
-    await store.markResumable(id);
-    const entry = (registry as any).entries.get(id);
-    entry.resumable = true;
-    entry.runtimeSessionId = "devin-conversation-1";
-
-    await registry.setModel(id, "devin:adaptive");
-
-    expect(entry.resumable).toBe(true);
-    expect(entry.runtimeSessionId).toBe("devin-conversation-1");
-    await waitFor(
-      async () => ((await store.all()).find((r) => r.id === id)?.model === "devin:adaptive" ? true : null),
       "model written to disk",
     );
     expect((await store.all()).find((r) => r.id === id)!.resumable).toBe(true);
@@ -279,5 +165,70 @@ describe("moving a specialist across a runtime boundary (#113)", () => {
       "model written to disk",
     );
     expect((await store.all()).find((r) => r.id === id)!.resumable).toBe(true);
+  });
+});
+
+describe("a specialist stored on Devin, after Devin was removed (#218)", () => {
+  async function restoreOn(model: string) {
+    const home = await mkdtemp(join(tmpdir(), "bench-home-"));
+    const project = await mkdtemp(join(tmpdir(), "bench-proj-"));
+    const worktree = join(project, ".claude", "worktrees", "old");
+    await mkdir(worktree, { recursive: true });
+    const id = "sess-retired";
+    const reportsDir = join(project, ".bench", "reports", id);
+    await mkdir(reportsDir, { recursive: true });
+
+    const store = new SessionStore(home);
+    await store.put({
+      id, label: "old", project, worktree, branch: "bench/old-abcd1234", reportsDir,
+      model, port: 3102, createdAt: "2026-08-22T00:00:00.000Z",
+      resumable: true, runtimeSessionId: "devin-conversation-1",
+    });
+
+    const config = {
+      home, port: 7420, token: "t",
+      pluginDir: "/nonexistent/plugin",
+      hookCommand: "node /nonexistent/hook.js",
+      projectsRoot: project,
+    };
+    const log = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      const registry = new SessionRegistry(config as any);
+      await registry.restore();
+      const lines = log.mock.calls.map((call) => String(call[0])).filter((line) => line.includes(id));
+      return { registry, store, id, lines };
+    } finally {
+      log.mockRestore();
+    }
+  }
+
+  for (const model of ["devin", "devin:adaptive"]) {
+    it(`still loads one on ${model}, moved to the default model with no conversation to resume`, async () => {
+      const { registry, store, id, lines } = await restoreOn(model);
+
+      expect(registry.list().find((r) => r.id === id)!.model).toBe(DEFAULT_MODEL);
+      const entry = (registry as any).entries.get(id);
+      expect(entry.resumable).toBe(false);
+      expect(entry.runtimeSessionId).toBeUndefined();
+
+      const onDisk = (await store.all()).find((r) => r.id === id)!;
+      expect(onDisk.model).toBe(DEFAULT_MODEL);
+      expect(onDisk.resumable).toBe(false);
+      expect(onDisk.runtimeSessionId).toBeUndefined();
+
+      // One line to the daemon's log, naming what moved and where to.
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain(model);
+      expect(lines[0]).toContain(DEFAULT_MODEL);
+    });
+  }
+
+  it("leaves a specialist on any other model alone", async () => {
+    const { registry, store, id, lines } = await restoreOn("agy");
+    expect(registry.list().find((r) => r.id === id)!.model).toBe("agy");
+    const onDisk = (await store.all()).find((r) => r.id === id)!;
+    expect(onDisk.resumable).toBe(true);
+    expect(onDisk.runtimeSessionId).toBe("devin-conversation-1");
+    expect(lines).toHaveLength(0);
   });
 });

@@ -21,7 +21,6 @@ describe("what is on disk", () => {
       headroom: true,
       pinnedManagedKeyId: null,
       showOpenRouter: false,
-      showDevin: false,
     });
   });
 
@@ -44,7 +43,7 @@ describe("what is on disk", () => {
 
     expect(await readSettings(dir)).toEqual({
       codingStyle: "terse", workflowRules: "", reviewModel: "opus", roleModels: {},
-      reasoningEffort: "medium", headroom: true, pinnedManagedKeyId: null, showOpenRouter: false, showDevin: false,
+      reasoningEffort: "medium", headroom: true, pinnedManagedKeyId: null, showOpenRouter: false,
     });
   });
 
@@ -121,7 +120,7 @@ describe("which model reviews", () => {
 
     expect(await readSettings(dir)).toEqual({
       codingStyle: "terse", workflowRules: "", reviewModel: "opus", roleModels: {},
-      reasoningEffort: "medium", headroom: true, pinnedManagedKeyId: null, showOpenRouter: false, showDevin: false,
+      reasoningEffort: "medium", headroom: true, pinnedManagedKeyId: null, showOpenRouter: false,
     });
   });
 
@@ -153,24 +152,23 @@ describe("the headroom toggle", () => {
   });
 });
 
-describe("the show-Devin toggle (#166)", () => {
-  it("is off for a settings file written before it existed", async () => {
-    // Devin was offered unconditionally before this field existed, but off
-    // is still the right reading of an old file: the setting is what the
-    // developer has asked for, and nobody asked for Devin by not saving.
+describe("a settings file from before Devin was removed (#218)", () => {
+  it("still parses, and the showDevin key is dropped", async () => {
     const dir = await home();
-    await writeFile(join(dir, "settings.json"), JSON.stringify({ codingStyle: "terse" }));
+    await writeFile(join(dir, "settings.json"), JSON.stringify({ codingStyle: "terse", showDevin: true }));
 
-    expect((await readSettings(dir)).showDevin).toBe(false);
+    const settings = await readSettings(dir);
+    expect(settings.codingStyle).toBe("terse");
+    expect("showDevin" in settings).toBe(false);
   });
 
-  it("keeps a saved on", async () => {
+  it("drops it from a save too, rather than writing it back", async () => {
     const dir = await home();
     await writeSettings(dir, { codingStyle: "", workflowRules: "", showDevin: true });
 
-    expect((await readSettings(dir)).showDevin).toBe(true);
+    expect("showDevin" in await readSettings(dir)).toBe(false);
+    expect(JSON.parse(await readFile(join(dir, "settings.json"), "utf8"))).not.toHaveProperty("showDevin");
   });
-
 });
 
 describe("the show-OpenRouter toggle (#141)", () => {

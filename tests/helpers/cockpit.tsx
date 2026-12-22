@@ -64,10 +64,6 @@ export interface Fixtures {
      * Anthropic's four (#141). Undefined behaves as false, the same
      * default the schema itself has. */
     showOpenRouter?: boolean;
-    /** Whether the model picker offers Devin at all (#166). Undefined
-     * behaves as false, the schema's own default - so a test that wants
-     * Devin's rows has to ask for them. */
-    showDevin?: boolean;
   };
   /** What GitHub says about the project the drawer is opened on. */
   github?: { slug: string | null; items: unknown[] };
@@ -103,10 +99,6 @@ export interface Fixtures {
     contextLength: number | null;
     price: { fresh: number | null; cacheWrite: number | null; cacheRead: number | null; out: number | null };
   }> | "unreachable";
-  /** Devin's model families (#114). Undefined behaves as an empty list -
-   * `devin models list` refusing, or simply a machine with none configured -
-   * which is what a picker offering only the account default looks like. */
-  devinFamilies?: Array<{ id: string; label: string; aliases?: string[]; contextWindow?: number | null }>;
   /** Antigravity models. Undefined behaves as an empty list. */
   antigravityModels?: Array<{ id: string; label: string }>;
   /** The turn the picker prices every model against. Undefined is a daemon
@@ -276,10 +268,6 @@ export async function bootCockpit(fixtures: Fixtures): Promise<Cockpit> {
           ? { error: "OpenRouter answered 500 for its model list" }
           : { models: models ?? [] }),
       };
-    }
-
-    if (url.includes("/api/devin/models")) {
-      return { ok: true, status: 200, json: async () => ({ families: fixtures.devinFamilies ?? [] }) };
     }
 
     if (url.includes("/api/antigravity/models")) {

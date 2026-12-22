@@ -68,11 +68,6 @@ const one = { rows: [row({ model: "opus" })], entries: [entry()] };
  * opt-in: it is never hidden. */
 const catalogueOn = { showOpenRouter: true, codingStyle: "", workflowRules: "" };
 
-/** The Devin house on (#166). Off by default, so every test about Devin's
- * own rows has to opt into it the way the catalogue's tests opt into theirs -
- * and the tests just below this describe assert the default. */
-const devinOn = { showDevin: true, codingStyle: "", workflowRules: "" };
-
 describe("the model picker", () => {
   it("draws a bounded number of models, however many there are", async () => {
     // The property that matters is that the list has a floor. Three hundred
@@ -130,9 +125,9 @@ describe("the model picker", () => {
       models: [model(), model({ id: "google/gemini-3.6-flash", name: "Google: Gemini 3.6 Flash" })],
     });
     const search = ui.$<HTMLInputElement>("#model-dialog-search")!;
-    // "gemini" matches none of Anthropic's own rows, and Devin's house is
-    // hidden by default (#166), so the nav list is just these two - the
-    // query is typed for that reason as much as to narrow the catalogue.
+    // "gemini" matches none of Anthropic's own rows, so the nav list is just
+    // these two - the query is typed for that reason as much as to narrow
+    // the catalogue.
     await ui.type(search, "gemini");
     // Read off the list rather than assumed: two presses lands on the second
     // row, whichever way the two happen to sort.
@@ -246,92 +241,6 @@ describe("the model picker", () => {
     expect(ui.$("#model-dialog-error")!.textContent).toContain("Anthropic's models still work");
   });
 
-  it("shows Devin under its own heading, not folded under a vendor", async () => {
-    // Devin has no vendor prefix and is not in the OpenRouter catalogue.
-    // It must appear in a dedicated section, not inside the catalogue list.
-    await openPicker({ ...one, settings: devinOn, models: [] });
-    const section = ui.$("#model-dialog [data-house='devin']");
-    expect(section).not.toBe(null);
-    const button = section!.querySelector("[data-model='devin']");
-    expect(button).not.toBe(null);
-    // Devin needs no OpenRouter key — it must be enabled regardless of key state.
-    expect((button as HTMLButtonElement).disabled).toBe(false);
-  });
-
-  it("can pick Devin's account default without an OpenRouter key", async () => {
-    // Devin is a local runtime. Picking it must not require any key.
-    await openPicker({ ...one, settings: devinOn, models: [] });
-    await ui.click(ui.$("#model-dialog [data-model='devin']"));
-    const posted = ui.sent.find((s) => s.url.includes("/model"));
-    expect(posted!.body).toEqual({ model: "devin" });
-  });
-
-  it("offers Devin's own families, from the machine rather than a hardcoded list (#114)", async () => {
-    await openPicker({
-      ...one,
-      settings: devinOn,
-      models: [],
-      devinFamilies: [{ id: "adaptive", label: "Adaptive" }, { id: "opus", label: "Opus" }],
-    });
-    const section = ui.$("#model-dialog [data-house='devin']")!;
-    expect(section.querySelector("[data-model='devin:adaptive']")).not.toBe(null);
-    expect(section.querySelector("[data-model='devin:opus']")).not.toBe(null);
-    // Still offered alongside the families, not replaced by them.
-    expect(section.querySelector("[data-model='devin']")).not.toBe(null);
-  });
-
-  it("finds a Devin family by its alias, not only its slug", async () => {
-    // `devin --model opus` names a family by alias, so a search that only
-    // looked at slugs and labels would hide it.
-    await openPicker({
-      ...one,
-      settings: devinOn,
-      models: [],
-      devinFamilies: [
-        { id: "claude-opus-5", label: "Claude Opus 5", aliases: ["opus"] },
-        { id: "swe-2", label: "SWE-2" },
-      ],
-    });
-    await ui.type(ui.$("#model-dialog-search"), "opus");
-    const section = ui.$("#model-dialog [data-house='devin']")!;
-    expect(section.querySelector("[data-model='devin:claude-opus-5']")).not.toBe(null);
-    expect(section.querySelector("[data-model='devin:swe-2']")).toBe(null);
-  });
-
-  it("marks the family a specialist is already on as current", async () => {
-    await openPicker({
-      rows: [row({ model: "devin:adaptive" })],
-      entries: [entry()],
-      settings: devinOn,
-      models: [],
-      devinFamilies: [{ id: "adaptive", label: "Adaptive" }, { id: "opus", label: "Opus" }],
-    });
-    const current = ui.$("#model-dialog [data-model='devin:adaptive']")!;
-    expect(current.getAttribute("data-current")).toBe("true");
-    expect(ui.$("#model-dialog [data-model='devin:opus']")!.getAttribute("data-current")).toBe("false");
-    expect(ui.$("#model-dialog [data-model='devin']")!.getAttribute("data-current")).toBe("false");
-  });
-
-  it("can pick a Devin family, needing no OpenRouter key either", async () => {
-    await openPicker({
-      ...one,
-      settings: devinOn,
-      models: [],
-      devinFamilies: [{ id: "adaptive", label: "Adaptive" }],
-    });
-    await ui.click(ui.$("#model-dialog [data-model='devin:adaptive']"));
-    const posted = ui.sent.find((s) => s.url.includes("/model"));
-    expect(posted!.body).toEqual({ model: "devin:adaptive" });
-  });
-
-  it("says the account default still works when Devin's own list could not be read", async () => {
-    // devin models list has been observed refusing intermittently (#114) -
-    // the picker still has to open, on the one thing that needs nothing
-    // from that list.
-    await openPicker({ ...one, settings: devinOn, models: [] });
-    const note = ui.$("#model-dialog [data-house-note='devin']")!;
-    expect(note.textContent).toContain("account default still works");
-  });
 });
 
 describe("the Antigravity house", () => {
@@ -461,56 +370,22 @@ describe("the Antigravity house", () => {
 });
 
 /**
- * Devin behind its own setting, off by default (#166).
- *
- * It had the first house when it was what this bench ran on (#141). The
- * runtime is untouched - these are about what the picker offers, and about
- * the one specialist that must not be stranded by the change.
+ * Devin was removed from Bench (#218): no house, no request for its models.
  */
-describe("the Devin house, behind a setting (#166)", () => {
-  it("is not in the picker by default", async () => {
-    await openPicker({ ...one, models: [], devinFamilies: [{ id: "adaptive", label: "Adaptive" }] });
+describe("no Devin house (#218)", () => {
+  it("is not in the picker, and Anthropic is the first house", async () => {
+    await openPicker({ ...one, models: [] });
     expect(ui.$("#model-dialog [data-house='devin']")).toBe(null);
     expect(ui.$("#model-dialog [data-model='devin']")).toBe(null);
-    expect(ui.$("#model-dialog [data-model='devin:adaptive']")).toBe(null);
-    // Anthropic is the first house with Devin hidden, not a gap above it.
     expect(ui.$$("#model-dialog .model-house")[0]!.getAttribute("data-house")).toBe("anthropic");
   });
 
-  it("does not ask the machine for Devin's models when it is hidden", async () => {
-    // The daemon answers this by shelling out to `devin models list`, which
-    // has been seen both refusing (#133) and hanging (#131). A hidden house
-    // has nothing to show for it, so the ordinary open must not pay for it.
+  it("does not ask the daemon for Devin's models", async () => {
     await openPicker({ ...one, models: [] });
     expect(ui.fetched.some((url) => url.includes("/api/devin/models"))).toBe(false);
   });
 
-  it("asks for them once the setting is on", async () => {
-    await openPicker({ ...one, settings: devinOn, models: [] });
-    await waitFor(() => ui.fetched.some((url) => url.includes("/api/devin/models")));
-  });
-
-  it("keeps a specialist already on Devin in sight of what it is on", async () => {
-    // The same promise the hidden catalogue has always made: a setting may
-    // stop a model being offered, but never stop it being readable from the
-    // picker of the specialist running it.
-    await openPicker({ rows: [row({ model: "devin:adaptive" })], entries: [entry()], models: [] });
-    const section = ui.$("#model-dialog [data-house='current']")!;
-    expect(section).not.toBe(null);
-    expect(section.querySelector("[data-model='devin:adaptive']")).not.toBe(null);
-    expect(ui.$("#model-dialog [data-house-note='current']")!.textContent).toContain("Devin");
-  });
-
-  it("lets that specialist stay where it is from the row it is shown in", async () => {
-    await openPicker({ rows: [row({ model: "devin" })], entries: [entry()], models: [] });
-    const button = ui.$<HTMLButtonElement>("#model-dialog [data-house='current'] [data-model='devin']")!;
-    expect(button.disabled).toBe(false);
-  });
-
   it("starts the arrows on Anthropic's first row, not on a row nobody can see", async () => {
-    // The nav list used to begin with Devin's account default unconditionally.
-    // Leaving it there with the house hidden would spend the first ArrowDown
-    // on nothing and point Enter at a hidden model.
     await openPicker({ ...one, models: [] });
     const search = ui.$<HTMLInputElement>("#model-dialog-search")!;
     await ui.pressIn(search, "ArrowDown");
@@ -560,7 +435,6 @@ describe("the OpenRouter catalogue, behind a setting", () => {
   it("shows Anthropic and thinking effort with the setting off, and hides the rest", async () => {
     // Corrected from the first version of #141: Anthropic stands on its own
     // subscription and is never behind this setting, only OpenRouter is.
-    // Devin was alongside it here until it went behind its own (#166).
     await openPicker({ ...one, routerKey: { present: true, hint: "…4f2a" }, models: [model()] });
 
     expect(ui.$("#model-dialog [data-house='anthropic']")).not.toBe(null);
@@ -617,41 +491,36 @@ describe("the OpenRouter catalogue, behind a setting", () => {
     expect(ui.$("#model-dialog [data-house='current']")).toBe(null);
   });
 
-  it("narrows Devin's families and Anthropic's aliases by the same query (#141)", async () => {
+  it("narrows Anthropic's aliases and Antigravity's models by the same query (#141)", async () => {
     await openPicker({
       ...one,
-      settings: devinOn,
       models: [],
-      devinFamilies: [{ id: "adaptive", label: "Adaptive" }, { id: "opus-devin", label: "Devin Opus" }],
+      antigravityModels: [{ id: "gemini-3.8-flash-high", label: "Gemini 3.8 Flash High" }, { id: "claude-sonnet", label: "Claude Sonnet" }],
     });
 
-    await ui.type(ui.$("#model-dialog-search"), "adaptive");
+    await ui.type(ui.$("#model-dialog-search"), "flash");
 
-    const devin = ui.$("#model-dialog [data-house='devin']")!;
-    expect(devin.querySelector("[data-model='devin:adaptive']")).not.toBe(null);
-    expect(devin.querySelector("[data-model='devin:opus-devin']")).toBe(null);
-    // The account default is exempt from the query - it needs nothing from it.
-    expect(devin.querySelector("[data-model='devin']")).not.toBe(null);
-
-    // "adaptive" matches none of Anthropic's four aliases or labels.
+    const agy = ui.$("#model-dialog [data-house='antigravity']")!;
+    expect(agy.querySelector("[data-model='agy:gemini-3.8-flash-high']")).not.toBe(null);
+    expect(agy.querySelector("[data-model='agy:claude-sonnet']")).toBe(null);
+    // "flash" matches none of Anthropic's four aliases or labels.
     expect(ui.$("#model-dialog [data-house='anthropic'] .model-option")).toBe(null);
   });
 
-  it("reaches a Devin family with only the keyboard - arrows walk into Devin's own rows too", async () => {
-    await openPicker({
-      ...one,
-      settings: devinOn,
-      models: [],
-      devinFamilies: [{ id: "adaptive", label: "Adaptive" }],
-    });
+  it("reaches an Anthropic alias with only the keyboard", async () => {
+    await openPicker({ ...one, models: [] });
     const search = ui.$<HTMLInputElement>("#model-dialog-search")!;
 
-    // Nav slot zero is the account default; one more press reaches the family.
+    // The one it is on is nav slot zero; one more press reaches the next
+    // Anthropic row, read off the list rather than assumed.
+    const second = ui.$$("#model-dialog [data-house='anthropic'] .model-option")[1]!.getAttribute("data-model");
+    expect(second).not.toBe("opus");
     await ui.pressIn(search, "ArrowDown");
     await ui.pressIn(search, "ArrowDown");
+    expect(ui.$("#model-dialog .model-option[data-active='true']")!.getAttribute("data-model")).toBe(second);
     await ui.pressIn(search, "Enter");
 
     const posted = ui.sent.find((s) => s.url.includes("/model"));
-    expect(posted!.body).toEqual({ model: "devin:adaptive" });
+    expect(posted!.body).toEqual({ model: second });
   });
 });
