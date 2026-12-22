@@ -25,6 +25,8 @@ interface AntigravityModelEntry {
 interface DevinFamily {
   id: string;
   label: string;
+  aliases: string[];
+  contextWindow: number | null;
 }
 
 /** Vendors worth putting at the top. Everything else follows alphabetically —
@@ -121,15 +123,17 @@ function score(model: Listed, needle: string): number {
 /**
  * The same idea as `score`, for a house's own rows - Devin's families and
  * Anthropic's aliases - which have no vendor and no catalogue price to rank
- * on, only an id and a label to be found by (#141).
+ * on, only an id, a label and any aliases to be found by (#141). Aliases
+ * count because the Devin CLI lets a family be named by one
+ * (`devin --model opus`) and a picker that could not find it by that name
+ * would hide a real choice (#136).
  */
-function houseScore(id: string, label: string, needle: string): number {
+function houseScore(id: string, label: string, needle: string, aliases: readonly string[] = []): number {
   if (needle === "") return 1;
-  const idL = id.toLowerCase();
-  const labelL = label.toLowerCase();
-  if (idL === needle || labelL === needle) return 4;
-  if (idL.startsWith(needle) || labelL.startsWith(needle)) return 3;
-  if (idL.includes(needle) || labelL.includes(needle)) return 2;
+  const names = [id, label, ...aliases].map((value) => value.toLowerCase());
+  if (names.some((value) => value === needle)) return 4;
+  if (names.some((value) => value.startsWith(needle))) return 3;
+  if (names.some((value) => value.includes(needle))) return 2;
   return 0;
 }
 
@@ -144,9 +148,10 @@ function rankHouse<T>(
   entries: readonly T[], needle: string,
   idOf: (item: T) => string, labelOf: (item: T) => string, modelOf: (item: T) => string,
   current: string,
+  aliasesOf: (item: T) => readonly string[] = () => [],
 ): { rows: T[]; total: number } {
   const scored = entries
-    .map((item) => ({ item, hit: houseScore(idOf(item), labelOf(item), needle) }))
+    .map((item) => ({ item, hit: houseScore(idOf(item), labelOf(item), needle, aliasesOf(item)) }))
     .filter((row) => row.hit > 0)
     .sort((a, b) => (a.hit !== b.hit ? b.hit - a.hit : labelOf(a.item).localeCompare(labelOf(b.item))))
     .map((row) => row.item);
@@ -453,7 +458,7 @@ export function ModelDialog({
    * (it needs nothing from a search) and is always drawn regardless. */
   const { rows: devinRows, total: devinTotal } = useMemo(
     () => showDevin
-      ? rankHouse(devinFamilies, query.trim().toLowerCase(), (f) => f.id, (f) => f.label, (f) => `${DEVIN_PREFIX}${f.id}`, current)
+      ? rankHouse(devinFamilies, query.trim().toLowerCase(), (f) => f.id, (f) => f.label, (f) => `${DEVIN_PREFIX}${f.id}`, current, (f) => f.aliases ?? [])
       : { rows: [], total: 0 },
     [showDevin, devinFamilies, query, current],
   );

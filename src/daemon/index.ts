@@ -20,6 +20,7 @@ import { widenConnectAttempts } from "./network.js";
 import { findHeadroom, HeadroomProxy } from "./headroom.js";
 import { execGit, SelfUpdateWatcher } from "./self-update-watcher.js";
 import { antigravityModels } from "./antigravity-models.js";
+import { installDevinSkills } from "./devin-skills.js";
 
 // Before anything reaches out: every key check, usage read and Firestore
 // call below goes through the same connect path - see network.ts.
@@ -194,6 +195,18 @@ if (registry.getSettings().headroom) {
     }
   });
 }
+
+// Devin has no `--plugin-dir` equivalent - its skills live in its own
+// config tree, so the plugin's are linked in here rather than passed on a
+// command line. Best effort: a failure installs nothing and must not stop
+// the daemon, the same as a machine with no Devin installed at all.
+void installDevinSkills(config.pluginDir).then(({ installed, skipped }) => {
+  if (installed.length === 0 && skipped.length === 0) return;
+  const parts = [];
+  if (installed.length > 0) parts.push(`installed ${installed.join(", ")}`);
+  if (skipped.length > 0) parts.push(`left alone (already present): ${skipped.join(", ")}`);
+  process.stdout.write(`bench: devin skills - ${parts.join("; ")}.\n`);
+}).catch(() => {});
 
 // The address announcer keeps polling after listen when the network is
 // still coming up; shutdown stops it beside everything else it outlives.
