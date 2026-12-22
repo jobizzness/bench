@@ -1264,13 +1264,15 @@ button, input, textarea, select { font: inherit; color: inherit; }
    findable without reading every row under it. */
 .sub-rows[data-waiting="true"] { border-left-color: var(--wants); }
 
+/* A sub-agent is a footnote to its opener, so its row is clearly shorter
+   than a specialist's (#222): about half the vertical padding, a size down. */
 .row[data-nested="true"] {
   padding-left: 20px;
-  padding-top: 8px;
-  padding-bottom: 8px;
+  padding-top: 4px;
+  padding-bottom: 5px;
 }
-.row[data-nested="true"] .label { font-size: 13px; }
-.row[data-nested="true"] .meta { font-size: 10px; }
+.row[data-nested="true"] .label { font-size: 12px; line-height: 1.3; }
+.row[data-nested="true"] .meta { font-size: 10px; margin-top: 0; }
 
 /* Rows. Status lives in the rail, not in a third line of text. */
 .row {
@@ -5290,9 +5292,9 @@ button.badge-clear { font: inherit; letter-spacing: inherit; }
   }
   .row[data-waiting="true"]::before { width: 5px; }
 
-  .row[data-nested="true"] { padding-left: 24px; }
-  .row[data-nested="true"] .label { font-size: 15px; }
-  .row[data-nested="true"] .meta { font-size: 12px; }
+  .row[data-nested="true"] { padding-left: 24px; padding-top: 7px; padding-bottom: 7px; }
+  .row[data-nested="true"] .label { font-size: 14px; }
+  .row[data-nested="true"] .meta { font-size: 11px; }
   #composer {
     /* Tightened again on top of the #47 pass that got this to 12/16/16 -
        one field instead of three boxes (below) and two fewer controls in

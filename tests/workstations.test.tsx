@@ -125,6 +125,14 @@ describe("the machine on a roster row", () => {
     await draw([station()], [asleep], <Row row={asleep} selected={false} />);
     expect(badge()).not.toBeNull();
   });
+  it("is never said on a sub-agent's row, which runs where its opener does (#222)", async () => {
+    await draw([station()], [on("a"), row({ id: "c" })], <Row row={on("a")} selected={false} nested />);
+    expect(badge()).toBeNull();
+
+    const asleep = on("a", { machine: { id: "desk", name: "DESKTOP", asleep: true } });
+    await draw([station()], [asleep], <Row row={asleep} selected={false} nested />);
+    expect(badge()).toBeNull();
+  });
 });
 
 describe("choosing where a new specialist runs", () => {

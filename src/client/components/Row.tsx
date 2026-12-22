@@ -89,8 +89,10 @@ export function Row({ row, selected, held = false, onTake, onNudge, nested = fal
               "The merged roster" in the design. Absent means "here", so a
               roster with nothing broadcast from elsewhere looks exactly like
               it always has. Not drawn either when every row would say the same
-              machine, unless that machine has gone quiet. */}
-          {row.machine && (row.machine.asleep || machinesDiffer(rows)) && (
+              machine, unless that machine has gone quiet - nor on a sub-agent,
+              which runs where its opener does and whose opener's row is right
+              above it saying so (#222). */}
+          {!nested && row.machine && (row.machine.asleep || machinesDiffer(rows)) && (
             <span
               className="badge badge-machine"
               data-asleep={row.machine.asleep}
