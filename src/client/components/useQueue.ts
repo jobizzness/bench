@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Decision, RosterRow } from "../../shared/types.js";
 import { authFetch } from "../api.js";
 import { isWaiting } from "../waiting.js";
@@ -21,6 +21,10 @@ export interface Waiting {
  */
 export function useQueue(rows: RosterRow[], open: boolean): Waiting[] {
   const [items, setItems] = useState<Waiting[]>([]);
+  // A report never changes once written, and on a relayed session each read
+  // is a command and its answer through Firestore - so walking away from the
+  // home screen and back does not ask for the same ones twice.
+  const known = useRef(new Map<string, Decision>());
 
   const waiting = rows.filter(isWaiting);
   const key = waiting.map((row) => `${row.id}:${row.latestReportSeq}`).join(",");
@@ -31,9 +35,18 @@ export function useQueue(rows: RosterRow[], open: boolean): Waiting[] {
     let live = true;
     void (async () => {
       const found = await Promise.all(waiting.map(async (row) => {
-        const res = await authFetch(`/api/sessions/${row.id}/report/${row.latestReportSeq}`);
-        const decision: Decision | null = res.ok ? (await res.json()).decision : null;
-        return { row, decision };
+        const report = `${row.id}:${row.latestReportSeq}`;
+        const held = known.current.get(report);
+        if (held) return { row, decision: held };
+        try {
+          const res = await authFetch(`/api/sessions/${row.id}/report/${row.latestReportSeq}`);
+          const decision: Decision | null = res.ok ? (await res.json()).decision : null;
+          if (decision) known.current.set(report, decision);
+          return { row, decision };
+        } catch {
+          // One machine not answering must not hold back everyone else's.
+          return { row, decision: null };
+        }
       }));
       if (live) setItems(found);
     })();

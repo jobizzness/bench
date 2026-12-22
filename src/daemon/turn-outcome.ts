@@ -15,13 +15,16 @@ export function resolveTurnOutcome(input: {
   isError: boolean;
   subtype: string;
   hasNewReport: boolean;
+  /** What the new report is about. The roster says this rather than the fact
+   * that something is waiting, which its rail already says in colour. */
+  reportTitle?: string | null;
 }): TurnOutcome {
   if (input.isError) {
     return { status: "crashed", detail: `turn failed: ${input.subtype}` };
   }
 
   if (input.hasNewReport) {
-    return { status: "awaiting_decision", detail: "waiting on you" };
+    return { status: "awaiting_decision", detail: input.reportTitle?.trim() || "waiting on you" };
   }
 
   return { status: "awaiting_decision", detail: "replied" };

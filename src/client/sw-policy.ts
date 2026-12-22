@@ -12,6 +12,8 @@
  * without a service worker to run it in.
  */
 
+import { isWorkstationsPath } from "./route.js";
+
 /** The document every cockpit URL renders. Cached under this one key, so a
  * cold start at /s/<id> falls back to the same shell. */
 export const SHELL_PAGE = "/";
@@ -36,9 +38,10 @@ export type Handling =
    * have gone without one. */
   | "pass";
 
-/** The shell answers at the root and at every specialist's own URL. */
+/** The shell answers at the root, at every specialist's own URL, and at the
+ * workstations page. */
 export function isShellPath(pathname: string): boolean {
-  return pathname === "/" || /^\/s\/[A-Za-z0-9-]+\/?$/.test(pathname);
+  return pathname === "/" || /^\/s\/[A-Za-z0-9-]+\/?$/.test(pathname) || isWorkstationsPath(pathname);
 }
 
 export function handling(request: {

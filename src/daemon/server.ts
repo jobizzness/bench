@@ -454,7 +454,7 @@ export function createServer(opts: {
     // A session has a URL, so the shell answers there as well as at the root.
     // The client reads the id back out of the path; the daemon does not need
     // to know it, and never turns it into a filesystem path.
-    const isShell = path === "/" || /^\/s\/[A-Za-z0-9-]+\/?$/.test(path);
+    const isShell = path === "/" || /^\/s\/[A-Za-z0-9-]+\/?$/.test(path) || /^\/workstations\/?$/.test(path);
     if (isShell || path in STATIC) {
       const file = isShell ? "index.html" : path.slice(1);
       try {

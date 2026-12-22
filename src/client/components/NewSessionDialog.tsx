@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { authFetch, isRemote, postJson, routeSession } from "../api.js";
+import { authFetch, getActiveMachine, isRemote, postJson, routeSession, type MachineRef } from "../api.js";
 import { asRole, DEFAULT_ROLE, ROLES, ROLE_NOTE, type Role } from "../../shared/roles.js";
 import { isProxied, modelLabel } from "../../shared/models.js";
 import { ROLE_MODELS } from "../../shared/role-models.js";
 import { ModelDialog } from "./ModelDialog.js";
 import { LABEL_MAX, labelIsUsable, slugify } from "../../shared/slug.js";
-import { useBenchActions } from "./context.js";
+import { platformName, shortName, stationKey, type Workstation } from "../workstations.js";
+import { useBenchActions, useBenchState } from "./context.js";
 import { showProject } from "../hidden.js";
 
 interface Project { name: string; path: string }
@@ -29,13 +30,28 @@ const WORKTREE_NOTE = {
   shared: "Works directly in your checkout, on the branch you have open - alongside you and any other specialist there.",
 };
 
+/** Where a new one goes when nobody said: beside the specialist you have
+ * open, else this computer, else the first that is up. */
+function startingStation(awake: Workstation[]): string | null {
+  const active = getActiveMachine();
+  const best = awake.find((station) => active !== null && station.id === active.machineId)
+    ?? awake.find((station) => station.here) ?? awake[0];
+  return best ? stationKey(best) : null;
+}
+
 /**
  * A specialist is created empty and waits. What it is for is the first thing
  * you type at it, not a field in here — this dialog only decides where it
  * lives and what it costs.
  */
-export function NewSessionDialog({ open, onClose, onNeedKey }: {
+export function NewSessionDialog({ open, on = null, project: wanted = "", onClose, onNeedKey }: {
   open: boolean;
+  /** The machine it was asked for on, by `stationKey`. Null leaves it to
+   * where you are: the open specialist's machine, or the one serving this
+   * page. */
+  on?: string | null;
+  /** What to start the project field on. */
+  project?: string;
   onClose: () => void;
   /** Take the developer to where an OpenRouter key is set. This dialog closes
    * on the way: Settings is a modal too, and two stacked on each other is a
@@ -43,6 +59,13 @@ export function NewSessionDialog({ open, onClose, onNeedKey }: {
   onNeedKey?: () => void;
 }) {
   const { select } = useBenchActions();
+  const { workstations } = useBenchState();
+  const awake = workstations.filter((station) => station.state !== "asleep");
+  const [station, setStation] = useState<string | null>(null);
+  const chosen = awake.find((candidate) => stationKey(candidate) === station) ?? null;
+  // Until the account's machines are known there is nothing to choose
+  // between, and this falls back to what the page would have done anyway.
+  const machine: MachineRef | null | undefined = chosen === null ? undefined : chosen.ref;
   const ref = useRef<HTMLDialogElement>(null);
   const projectRef = useRef<HTMLInputElement>(null);
 
@@ -71,20 +94,32 @@ export function NewSessionDialog({ open, onClose, onNeedKey }: {
     if (!open) { if (dialog.open) dialog.close?.(); return; }
 
     setError("");
-    setProject("");
+    setProject(wanted);
     setLabel("");
     setPicked(null);
     setRole(DEFAULT_ROLE);
     setIsolated(true);
     setReasoningEffort("medium");
+    setStation(on ?? startingStation(awake));
     dialog.showModal?.();
     projectRef.current?.focus();
+    // `awake` is read once, as it opens: a heartbeat landing while the form
+    // is being filled in must not move the choice under the developer.
+  }, [open, on]);
 
+  // Each machine has its own checkouts, so the list follows the choice.
+  const machineKey = machine === undefined ? "" : machine?.machineId ?? "here";
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    setProjects([]);
     void (async () => {
-      const res = await authFetch("/api/projects");
-      setProjects(res.ok ? (await res.json()).projects : []);
+      const res = await authFetch("/api/projects", undefined, { machine }).catch(() => null);
+      const found = res?.ok ? (await res.json()).projects : [];
+      if (live) setProjects(found);
     })();
-  }, [open]);
+    return () => { live = false; };
+  }, [open, machineKey]);
 
   const submit = async () => {
     setError("");
@@ -101,13 +136,15 @@ export function NewSessionDialog({ open, onClose, onNeedKey }: {
     }
 
     setBusy(true);
+    const target = machine === undefined ? getActiveMachine() : machine;
     try {
       const res = await postJson("/api/sessions", {
         project: path, label: label.trim(), role, model, isolated, reasoningEffort,
         // A specialist created from a remote cockpit that stays unbroadcast
         // is invisible in the only roster that made it - see #76.
-        ...(isRemote() ? { broadcast: true } : {}),
-      });
+        // The same goes for one made on another machine from here.
+        ...(isRemote() || target !== null ? { broadcast: true } : {}),
+      }, { machine });
       // The old prompt flow discarded this response, so a rejected request
       // produced no specialist and no explanation.
       if (!res.ok) {
@@ -123,10 +160,12 @@ export function NewSessionDialog({ open, onClose, onNeedKey }: {
       // one in the roster yourself before you could say a word to it.
       const { id } = await res.json();
       if (id) {
-        routeSession(String(id), null);
+        routeSession(String(id), target);
         select(String(id));
       }
       onClose();
+    } catch {
+      setError(`${chosen ? shortName(chosen.name) : "Bench"} did not answer. Nothing was created.`);
     } finally {
       setBusy(false);
     }
@@ -138,6 +177,27 @@ export function NewSessionDialog({ open, onClose, onNeedKey }: {
     <dialog id="new-dialog" className="sheet" ref={ref} onClose={onClose}>
       <form id="new-form" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
         <h2>New specialist</h2>
+
+        {/* Only a question when there is more than one answer. */}
+        {awake.length > 1 && (
+          <fieldset id="f-stations">
+            <legend>Run on</legend>
+            {awake.map((candidate) => (
+              <label key={stationKey(candidate)} className="station-choice">
+                <input
+                  type="radio" name="station" value={stationKey(candidate)}
+                  checked={stationKey(candidate) === station}
+                  onChange={() => setStation(stationKey(candidate))}
+                />
+                <span className="station-dot" aria-hidden="true" />
+                <span className="station-choice-name">{shortName(candidate.name)}</span>
+                <span className="station-choice-note">
+                  {candidate.here ? "This computer" : platformName(candidate.platform)}
+                </span>
+              </label>
+            ))}
+          </fieldset>
+        )}
 
         <label htmlFor="f-project">Project</label>
         <input

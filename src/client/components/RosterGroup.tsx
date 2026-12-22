@@ -1,13 +1,27 @@
 import { useMemo, useState } from "react";
 import type { RosterRow } from "../../shared/types.js";
-import { wantsAttention } from "../waiting.js";
+import { waitingKey, wantsAttention } from "../waiting.js";
+import { useBenchState } from "./context.js";
 import { projectName } from "../format.js";
 import { TargetEditor } from "./TargetEditor.js";
 import { inOrder, rememberOrder, savedOrder } from "../order.js";
-import { hideProject } from "../hidden.js";
+import { hideProject, showProject } from "../hidden.js";
+import { Hit } from "./Hit.js";
 import { Row } from "./Row.js";
 import { SubRows } from "./SubRows.js";
 import { useRowOrder } from "./useRowOrder.js";
+
+/** As many as fit beside a project's name. The count says the rest. */
+const PIPS = 10;
+
+/** Who matters first, so the ones cut off are the ones doing nothing. */
+function settledFirst(rows: RosterRow[], justAnswered: ReadonlySet<string>): RosterRow[] {
+  const weight = (row: RosterRow) =>
+    wantsAttention(row) && !justAnswered.has(waitingKey(row)) ? 0
+      : row.status === "crashed" || row.status === "provisioning_failed" ? 1
+        : row.status === "working" || row.status === "provisioning" ? 2 : 3;
+  return [...rows].sort((a, b) => weight(a) - weight(b));
+}
 
 /** Every row in the group, by the id of whoever opened it with `bench new`.
  * A row whose opener has since closed - or was never in this group, which a
@@ -36,11 +50,17 @@ function childrenByOpener(rows: RosterRow[]): Map<string, RosterRow[]> {
  * would be no arrangement at all. The rail still says who is waiting, and so
  * does the count in the summary.
  */
-export function RosterGroup({ project, rows, selectedId, open, onFold }: {
+export function RosterGroup({ project, rows, selectedId, open, hidden = false, narrowed = false, onFold }: {
   project: string;
   rows: RosterRow[];
   selectedId: string | null;
   open: boolean;
+  /** Found by a search, though it is kept off the list. */
+  hidden?: boolean;
+  /** These are some of its rows, not all of them - so there is no order here
+   * to rearrange. Dropping one would save the order of the few on screen as
+   * the order of the whole project. */
+  narrowed?: boolean;
   onFold: (open: boolean) => void;
 }) {
   // Read once on the way in and kept here after that, so a roster arriving
@@ -63,8 +83,10 @@ export function RosterGroup({ project, rows, selectedId, open, onFold }: {
   });
 
   // Everyone who wants you, nested or not - the count in the summary is a
-  // promise about the whole group, not just its top level.
-  const waiting = rows.filter(wantsAttention).length;
+  // promise about the whole group, not just its top level. One you have just
+  // answered is not waiting on you, whatever the roster has yet to say.
+  const { justAnswered } = useBenchState();
+  const waiting = rows.filter((row) => wantsAttention(row) && !justAnswered.has(waitingKey(row))).length;
 
   return (
     <details
@@ -72,26 +94,36 @@ export function RosterGroup({ project, rows, selectedId, open, onFold }: {
       open={open}
       onToggle={(event) => onFold((event.currentTarget as HTMLDetailsElement).open)}
     >
-      <summary title={project}>
-        <span>{projectName(project)}</span>
+      <summary title={project} data-holds-selected={!open && rows.some((row) => row.id === selectedId)}>
+        <span><Hit text={projectName(project)} /></span>
         {/* On hover, in the gap the layout already leaves. A control that is
             always there is a control you read past every time, and this one
             is used about twice a month. */}
         <button
           type="button"
           className="hide-project"
-          title={`Hide ${projectName(project)} from this roster`}
-          aria-label={`Hide ${projectName(project)}`}
+          data-hidden={hidden}
+          title={hidden ? `Put ${projectName(project)} back on this roster` : `Hide ${projectName(project)} from this roster`}
+          aria-label={`${hidden ? "Unhide" : "Hide"} ${projectName(project)}`}
           onClick={(event) => {
             // Inside a summary, a click is a fold unless it is stopped.
             event.preventDefault();
             event.stopPropagation();
-            hideProject(project);
+            if (hidden) showProject(project); else hideProject(project);
           }}
         >
-          hide
+          {hidden ? "unhide" : "hide"}
         </button>
         <TargetEditor project={project} />
+        {/* Folded, the project still says what is going on in it: one dot a
+            specialist, in the colour its rail would be. */}
+        {!open && (
+          <span className="pips" aria-hidden="true">
+            {settledFirst(rows, justAnswered).slice(0, PIPS).map((row) => (
+              <i key={row.id} data-status={row.status} data-waiting={wantsAttention(row) && !justAnswered.has(waitingKey(row))} />
+            ))}
+          </span>
+        )}
         <span className="count" data-waiting={waiting > 0}>
           {waiting > 0 ? `${waiting} waiting` : String(rows.length)}
         </span>
@@ -103,8 +135,8 @@ export function RosterGroup({ project, rows, selectedId, open, onFold }: {
             row={row}
             selected={row.id === selectedId}
             held={row.id === held}
-            onTake={(event) => take(event, index)}
-            onNudge={(by) => nudge(index, by)}
+            onTake={narrowed ? undefined : (event) => take(event, index)}
+            onNudge={narrowed ? undefined : (by) => nudge(index, by)}
           >
             <SubRows parentId={row.id} childrenOf={childrenOf} selectedId={selectedId} />
           </Row>

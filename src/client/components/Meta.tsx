@@ -24,8 +24,10 @@ import { useNarrowViewport } from "./useNarrowViewport.js";
  * The role leads every line, so the left edge of the column tells you what
  * your bench is made of without reading a word of the rest.
  */
-export function Meta({ row, status = false, branch = false, badges = false, onRole }: {
+export function Meta({ row, status = false, branch = false, badges = false, place, onRole }: {
   row: RosterRow;
+  /** Takes the cost's slot on a row that has no project heading over it. */
+  place?: string;
   /** The stage has no status rail to read the colour off, so it says it. */
   status?: boolean;
   branch?: boolean;
@@ -79,7 +81,9 @@ export function Meta({ row, status = false, branch = false, badges = false, onRo
         {/* Its own line rather than the end of the meta line: held to the
             right edge, twenty rows put twenty of these in a column, and a
             column reads at a glance in a way a mid-sentence word does not. */}
-        {(spent ?? model) && <div className="meta-trailer">{spent ?? model}</div>}
+        {place !== undefined
+          ? <div className="meta-trailer"><span className="meta-place">{place}</span></div>
+          : (spent ?? model) && <div className="meta-trailer">{spent ?? model}</div>}
       </>
     );
   }

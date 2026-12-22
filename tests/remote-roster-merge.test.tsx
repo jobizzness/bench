@@ -54,7 +54,7 @@ function emitDoc(path: string, data: Record<string, unknown> | null) {
 let root: Root | null = null;
 let host: HTMLElement | null = null;
 let latest: {
-  rows: any[]; live: boolean | null; wakingMachines: any[]; degradedMachines: any[]; activeMachineName: string | null;
+  rows: any[]; live: boolean | null; wakingMachines: any[]; degradedMachines: any[]; workstations: any[]; activeMachineName: string | null;
 } | null = null;
 
 function Probe({ watching = null }: { watching?: string | null }) {
@@ -208,7 +208,7 @@ describe("degradedMachines", () => {
     emitDoc("users/u1/machines/m2/mirror/roster", { payload: encode([]), degraded: 1 });
     await act(async () => {});
 
-    expect(latest?.degradedMachines).toEqual([{ id: "m2", name: "desktop", lastSeen: expect.any(Number) }]);
+    expect(latest?.degradedMachines).toEqual([expect.objectContaining({ id: "m2", name: "desktop", lastSeen: expect.any(Number) })]);
   });
 
   it("is empty when the mirror does not say it is degraded", async () => {
@@ -233,7 +233,30 @@ describe("wakingMachines", () => {
     await act(async () => {});
     // No mirror/roster doc emitted for m2 at all - the idling gap.
 
-    expect(latest?.wakingMachines).toEqual([{ id: "m2", name: "desktop", lastSeen: expect.any(Number) }]);
+    expect(latest?.wakingMachines).toEqual([expect.objectContaining({ id: "m2", name: "desktop", lastSeen: expect.any(Number) })]);
+    expect(latest?.workstations.filter((s) => !s.here).map((s) => s.state)).toEqual(["waking"]);
+  });
+
+  it("stops saying so once waking could no longer explain it", async () => {
+    // A machine that is up with nothing broadcast looks exactly like one that
+    // is about to speak, and used to be called waking for as long as the page
+    // stayed open.
+    currentUser.value = { uid: "u1" };
+    mount();
+    await act(async () => {});
+    vi.useFakeTimers();
+    try {
+      await act(async () => {
+        emitCollection("users/u1/machines", [{ id: "m2", data: { name: "desktop", lastSeen: Date.now() } }]);
+      });
+      expect(latest?.wakingMachines).toHaveLength(1);
+
+      await act(async () => { vi.advanceTimersByTime(91_000); });
+      expect(latest?.wakingMachines).toEqual([]);
+      expect(latest?.workstations.filter((s) => !s.here).map((s) => s.state)).toEqual(["quiet"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("does not call a genuinely asleep machine waking", async () => {

@@ -1048,8 +1048,10 @@ button, input, textarea, select { font: inherit; color: inherit; }
 
 /* The phone's own screen for something tapped that wants you. Hidden by
    default the same way #stage-back is: above the breakpoint the roster and
-   the stage are already both on screen, so it has no reason to exist yet. */
-#unblock, #empty { display: none; }
+   the stage are already both on screen, so it has no reason to exist yet.
+   `#empty` used to be hidden here too, for a phone screen of that name that
+   is gone - which hid the thread's own #empty at every width (#77). */
+#unblock { display: none; }
 /* With no specialist open there is no project, and so nothing to list. */
 #open-github:disabled { opacity: 0.35; cursor: default; }
 /* Broadcast's is the moment its own write is in flight. */
@@ -1348,6 +1350,9 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .row[data-waiting="true"]::before {
   background: var(--wants);
 }
+/* Answered from the home screen a moment ago: working as far as you are
+   concerned, until the roster agrees or says otherwise. */
+.row[data-settling="true"]::before { background: var(--busy); }
 .row[data-status="crashed"]::before,
 .row[data-status="provisioning_failed"]::before { background: var(--broken); }
 
@@ -4537,6 +4542,560 @@ button.badge-clear { font: inherit; letter-spacing: inherit; }
   }
 }
 
+/* A row is two lines: the name with what it has cost at its right, and what
+   it is doing. The cost had a line of its own, which made every row a third
+   taller to hold five characters. Gives way to the grip and the close button
+   under the pointer, which want the same corner. */
+@media (min-width: 721px) {
+  .row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "name trailer" "meta meta";
+    column-gap: 10px;
+    align-items: center;
+  }
+  .row .label { grid-area: name; }
+  .row .meta { grid-area: meta; }
+  .row .meta-trailer { grid-area: trailer; margin: 0; transition: opacity 120ms var(--ease); }
+}
+@media (min-width: 721px) and (hover: hover) {
+  .row:hover .meta-trailer { opacity: 0; }
+}
+
+/* ── The nav ────────────────────────────────────────────────────────── */
+
+/* Two places above the projects. The highlight is one element that travels
+   between them, so the row height is a number both it and the rows use. */
+#nav {
+  --nav-row: 36px;
+  flex: none;
+  position: relative;
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.nav-glider {
+  position: absolute;
+  top: 8px; left: 8px; right: 8px;
+  height: var(--nav-row);
+  border-radius: 7px;
+  background: var(--hover);
+  box-shadow: inset 0 0 0 1px var(--line);
+  transform: translateY(calc(var(--nav-at) * 100%));
+  transition: transform var(--duration-scene) var(--ease), opacity var(--duration-enter) var(--ease);
+}
+/* On a specialist, neither of these is where you are. */
+#nav[data-view="specialist"] .nav-glider { opacity: 0; }
+#nav button {
+  position: relative;
+  display: flex; align-items: center; gap: 10px;
+  width: 100%; height: var(--nav-row);
+  padding: 0 10px;
+  background: none; border: 0; border-radius: 7px;
+  font: 500 13.5px/1 var(--sans);
+  color: var(--muted);
+  text-align: left; cursor: pointer;
+  transition: color 120ms var(--ease), transform var(--duration-press) var(--ease-exit);
+}
+#nav button[aria-current="page"] { color: var(--text); }
+@media (hover: hover) { #nav button:hover { color: var(--text); } }
+#nav svg { flex: none; }
+.nav-name { flex: 1; }
+.nav-note { font: 400 11px/1 var(--mono); color: var(--muted); }
+.nav-count {
+  min-width: 20px; padding: 0 6px;
+  border-radius: 10px;
+  background: var(--wants); color: var(--on-accent);
+  font: 700 11px/20px var(--sans);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+/* ── Finding somebody ─────────────────────────────────────────────────── */
+
+#finder { flex: none; padding: 10px 12px; border-bottom: 1px solid var(--line); display: grid; gap: 8px; }
+#find-field {
+  display: flex; align-items: center; gap: 9px;
+  height: 36px; padding: 0 8px 0 11px;
+  border: 1px solid var(--line-firm); border-radius: 8px;
+  background: var(--sunk); color: var(--muted);
+  transition: border-color 120ms var(--ease);
+}
+#find-field:focus-within { border-color: var(--wants); }
+#find { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; color: var(--text); font: 400 13.5px/1 var(--sans); }
+#find:focus { outline: none; }
+#find::placeholder { color: var(--muted); }
+#find-field kbd { flex: none; font: 400 11px/1 var(--mono); color: var(--muted); }
+#find-clear {
+  flex: none; width: 24px; height: 24px; padding: 0;
+  background: none; border: 0; border-radius: 5px;
+  color: var(--muted); font-size: 17px; line-height: 1; cursor: pointer;
+  animation: pop var(--duration-enter) var(--ease);
+}
+@media (hover: hover) { #find-clear:hover { color: var(--text); background: var(--hover); } }
+.find-mark { flex: none; }
+#find-field:focus-within .find-mark { color: var(--wants); animation: look calc(var(--duration-scene) * 1.6) var(--ease); }
+@keyframes look {
+  0%, 100% { transform: none; }
+  30% { transform: translate(-1.5px, -1.5px) rotate(-14deg); }
+  65% { transform: translate(1.5px, -0.5px) rotate(10deg); }
+}
+
+#find-shows { display: flex; align-items: center; gap: 6px; }
+/* Three equal parts, so the highlight can travel by whole widths of itself. */
+.shows { position: relative; flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.shows-glider {
+  position: absolute; inset: 0 auto 0 0; width: calc(100% / 3);
+  border-radius: 6px; background: var(--hover); box-shadow: inset 0 0 0 1px var(--line);
+  transform: translateX(calc(var(--show-at) * 100%));
+  transition: transform var(--duration-enter) var(--ease);
+}
+.shows button {
+  position: relative; height: 28px; padding: 0 2px;
+  background: none; border: 0; border-radius: 6px;
+  color: var(--muted); font: 500 12px/1 var(--sans); white-space: nowrap; cursor: pointer;
+  transition: color 120ms var(--ease), transform var(--duration-press) var(--ease-exit);
+}
+.shows button[aria-pressed="true"] { color: var(--text); }
+.shows-count { margin-left: 2px; font-variant-numeric: tabular-nums; }
+.shows [data-show="needs"] .shows-count { color: var(--wants); }
+.shows [data-show="working"] .shows-count { color: var(--busy); }
+#fold-all {
+  flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0;
+  background: none; border: 0; border-radius: 6px; color: var(--muted); cursor: pointer;
+}
+#fold-all:disabled { opacity: 0.35; cursor: default; }
+.fold-mark path { transition: transform var(--duration-enter) var(--ease); }
+/* Apart is open; folded, each has turned round to face the other. */
+.fold-mark path { transform-box: fill-box; transform-origin: center; }
+#fold-all[data-folded="false"] .fold-mark path { transform: scaleY(-1); }
+@media (hover: hover) {
+  .shows button:hover { color: var(--text); }
+  #fold-all:not(:disabled):hover { color: var(--text); background: var(--hover); }
+  #fold-all:not(:disabled):hover .fold-mark path:first-child { transform: translateY(-1px); }
+  #fold-all:not(:disabled):hover .fold-mark path:last-child { transform: translateY(1px); }
+  #fold-all[data-folded="false"]:not(:disabled):hover .fold-mark path:first-child { transform: translateY(1px) scaleY(-1); }
+  #fold-all[data-folded="false"]:not(:disabled):hover .fold-mark path:last-child { transform: translateY(-1px) scaleY(-1); }
+}
+
+.row mark, .group > summary mark { background: none; color: inherit; border-radius: 2px; box-shadow: 0 0 0 1px var(--wants-dim), inset 0 0 0 20px var(--wants-dim); }
+.row[data-aimed] { background: var(--hover); box-shadow: inset 0 0 0 1px var(--wants); border-radius: 6px; }
+/* Clear of the project heading stuck to the top of the list. */
+.row { scroll-margin: 44px 0 12px; }
+#find-nobody { padding: 22px 18px; color: var(--muted); font-size: 13.5px; }
+#find-nobody p { margin: 0 0 12px; overflow-wrap: anywhere; }
+#find-nobody button {
+  max-width: 100%; padding: 9px 13px;
+  border: 1px solid var(--line-firm); border-radius: 8px; background: none;
+  color: var(--text); font: 500 13px/1.3 var(--sans); text-align: left; overflow-wrap: anywhere; cursor: pointer;
+}
+.hide-project[data-hidden="true"] { opacity: 1; }
+
+/* A project is something you look for by name, so its name is set to be read
+   rather than as a label over the rows. */
+.group > summary { text-transform: none; letter-spacing: 0; }
+.group > summary > span:first-child {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 600 13px/1.4 var(--sans); color: var(--muted);
+  transition: color 120ms var(--ease);
+}
+.group > summary .count { flex: none; white-space: nowrap; text-transform: uppercase; }
+.group > summary .hide-project, .group > summary .target-editor { flex: none; }
+.group > summary[data-holds-selected="true"] > span:first-child { color: var(--text); }
+@media (hover: hover) { .group > summary:hover > span:first-child { color: var(--text); } }
+
+.flat-rows .row { padding-top: 7px; padding-bottom: 8px; }
+.meta-place { font: 400 12px/1.3 var(--sans); color: var(--muted); max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A folded project, one line of it. Its two controls take no room until they
+   are wanted, and then they take the dots'. */
+.group:not([open]) > summary { position: relative; }
+.group:not([open]) > summary:not(:hover):not(:has(:focus-visible)) :is(.hide-project[data-hidden="false"], .target-editor[data-outcome="idle"]) { position: absolute; }
+@media (hover: hover) { .group:not([open]) > summary:hover .pips { display: none; } .group:not([open]) > summary:hover .count { margin-left: auto; } }
+.pips { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.pips + .count { margin-left: 0; min-width: 14px; text-align: right; }
+.pips i { width: 6px; height: 6px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--faint); }
+.pips i[data-status="working"], .pips i[data-status="provisioning"] { background: var(--busy); box-shadow: none; animation: breathe 2.4s ease-in-out infinite; }
+.pips i[data-status="crashed"], .pips i[data-status="provisioning_failed"] { background: var(--broken); box-shadow: none; }
+.pips i[data-waiting="true"] { background: var(--wants); box-shadow: none; animation: none; }
+.group > summary[data-holds-selected="true"] { color: var(--text); background: var(--raised); }
+.group:not([open]) > summary { padding-top: 11px; padding-bottom: 11px; }
+
+/* Folding slides, where the browser can animate to a height it works out
+   itself. Elsewhere it is the plain disclosure it always was. */
+@supports (interpolate-size: allow-keywords) {
+  .group { interpolate-size: allow-keywords; }
+  .group::details-content {
+    height: 0; overflow: clip;
+    transition: height var(--duration-enter) var(--ease), content-visibility var(--duration-enter) allow-discrete;
+  }
+  .group[open]::details-content { height: auto; }
+  /* Not while typing: thirty groups sliding under a search is a list you
+     cannot read until you stop. */
+  #roster-list[data-narrowed="true"] .group::details-content { transition: none; }
+}
+
+.now-more { padding: 11px 0; background: none; border: 0; color: var(--muted); font: 500 13.5px/1.4 var(--sans); cursor: pointer; }
+@media (hover: hover) { .now-more:hover { color: var(--text); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .shows-glider, .fold-mark path, .group::details-content { transition: none; }
+  .find-mark, #find-clear, .pips i { animation: none !important; }
+}
+@media (max-width: 720px) {
+  #finder { padding: 10px 14px; }
+  #find-field { height: 44px; }
+  /* 16px, or iOS zooms the page to the field. */
+  #find { font-size: 16px; }
+  #find-field kbd { display: none; }
+  #find-clear { width: 40px; height: 40px; }
+  .shows button, #fold-all { height: 40px; }
+  #fold-all { width: 40px; }
+  .shows button { font-size: 13.5px; }
+}
+
+/* The count is in the nav above the breakpoint; the button that opens the
+   queue over whatever you are reading is the phone's way in, where there is
+   no home screen beside the roster. */
+@media (min-width: 721px) { #open-queue { display: none; } }
+
+/* ── Icons that move ────────────────────────────────────────────────────
+   Hover plays an icon's own gesture once and lets it go; nothing here loops
+   except work that is genuinely going on. Every one of them rests in its
+   finished shape, so with motion off - or a hover that never comes, on a
+   phone - what is drawn is simply the icon. */
+
+.plus-mark { transition: transform var(--duration-enter) var(--ease); }
+#new-session { display: inline-flex; align-items: center; gap: 6px; }
+.gear { transition: transform var(--duration-scene) var(--ease); }
+.pane-mark path { transition: transform var(--duration-enter) var(--ease); }
+.back-mark { transition: transform var(--duration-enter) var(--ease); }
+#roster-toggle[aria-pressed="true"] .pane-mark path { transform: translateX(-2.5px); }
+@media (hover: hover) {
+  #new-session:hover .plus-mark { transform: rotate(90deg); }
+  #open-settings:hover .gear { transform: rotate(60deg); }
+  #roster-toggle:hover .pane-mark path { transform: translateX(-1.5px); }
+  #roster-toggle[aria-pressed="true"]:hover .pane-mark path { transform: none; }
+  #nav button:hover .now-mark path { animation: draw var(--duration-scene) var(--ease) backwards; }
+  #nav button:hover .now-mark path:nth-child(2) { animation-delay: 60ms; }
+  #nav button:hover .now-mark path:nth-child(3) { animation-delay: 120ms; }
+  #nav button:hover .station-scan { animation: scan calc(var(--duration-scene) * 1.6) var(--ease); }
+}
+.now-mark path, .tick-mark path { stroke-dasharray: 1; }
+@keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes scan {
+  0% { transform: none; opacity: 1; }
+  70% { transform: translateY(3.6px); opacity: 1; }
+  71% { transform: translateY(-1px); opacity: 0; }
+  100% { transform: none; opacity: 1; }
+}
+
+.tick-mark path { animation: draw var(--duration-scene) var(--ease) backwards; }
+
+.working-mark rect {
+  transform-box: fill-box; transform-origin: center;
+  animation: work 1.1s ease-in-out infinite;
+}
+.working-mark rect:nth-child(2) { animation-delay: -0.75s; }
+.working-mark rect:nth-child(3) { animation-delay: -0.4s; }
+@keyframes work { 0%, 100% { transform: scaleY(0.45); } 50% { transform: scaleY(1.15); } }
+
+/* Somebody new wants you: the count pops and the standing figure hops. The
+   key they carry changes on the rise, so each plays once per arrival. */
+.mark-hop { display: flex; }
+.nav-count[data-bumped="true"] { animation: pop var(--duration-scene) var(--ease); }
+.mark-hop[data-bumped="true"] .mark-live { animation: hop calc(var(--duration-scene) * 1.5) var(--ease); }
+@keyframes pop { 0% { transform: scale(0.6); } 55% { transform: scale(1.18); } 100% { transform: none; } }
+@keyframes hop { 0%, 100% { transform: none; } 35% { transform: translateY(-3px); } 65% { transform: translateY(0.6px); } }
+
+/* ── Pages: the stage with no specialist on it ─────────────────────────
+   Mounted when you go there and unmounted when you leave, so an `animation:`
+   is safe here in a way it is not on a roster row (#82): nothing un-hides. */
+
+#now, #workstations { flex: 1; min-height: 0; overflow-y: auto; }
+.page {
+  max-width: 880px;
+  padding: 40px 44px 56px;
+  animation: page-in var(--duration-scene) var(--ease-enter);
+}
+@keyframes page-in { from { opacity: 0; transform: translateY(8px); } }
+.page-title {
+  margin: 0;
+  font: 650 28px/1.25 var(--sans);
+  letter-spacing: -0.02em;
+  animation: page-in var(--duration-enter) var(--ease-enter);
+}
+.page-note { margin: 6px 0 28px; color: var(--muted); font-size: 14px; line-height: 1.55; }
+.page-note kbd {
+  padding: 1px 5px;
+  border: 1px solid var(--line-firm); border-radius: 4px;
+  background: var(--sunk);
+  font: 500 11px/1.4 var(--mono); color: var(--muted);
+}
+.page-back { display: none; }
+
+/* ── What is waiting ────────────────────────────────────────────────── */
+
+#asks { list-style: none; margin: 0 0 36px; padding: 0; display: flex; flex-direction: column; }
+.ask {
+  margin-bottom: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--panel) 82%, transparent);
+  overflow: hidden;
+  transition:
+    border-color var(--duration-enter) var(--ease),
+    background var(--duration-enter) var(--ease),
+    opacity var(--duration-enter) var(--ease),
+    transform var(--duration-scene) var(--ease);
+}
+.ask[data-open="true"] { border-color: var(--line-firm); background: var(--panel); }
+.ask.ask-loading { display: block; width: auto; height: 78px; border-radius: 12px; }
+.ask-head {
+  position: relative;
+  display: flex; flex-direction: column; gap: 5px;
+  width: 100%;
+  padding: 16px 48px 16px 20px;
+  background: none; border: 0;
+  text-align: left; cursor: pointer;
+}
+.ask-where { font: 400 12.5px/1.4 var(--sans); color: var(--muted); }
+.ask-where b { margin-right: 6px; font-weight: 600; color: var(--wants); }
+.ask-title {
+  font: 600 15px/1.4 var(--sans); letter-spacing: -0.01em; color: var(--text);
+  transform-origin: left center;
+}
+.ask[data-open="true"] .ask-title { font-size: 19px; }
+.ask[data-open="true"] .ask-head { padding-bottom: 10px; }
+@media (hover: hover) {
+  .ask[data-open="false"]:hover { border-color: var(--wants-dim); }
+}
+/* The fold. A grid row going from nothing to its own height is the one way
+   to animate to a height nobody has measured. */
+.ask-fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows var(--duration-scene) var(--ease), opacity var(--duration-enter) var(--ease);
+}
+.ask[data-open="true"] .ask-fold { grid-template-rows: 1fr; opacity: 1; }
+.ask-body { min-height: 0; overflow: hidden; padding: 0 20px; }
+.ask-body::after { content: ""; display: block; height: 20px; }
+.ask-summary {
+  margin: 0 0 18px; max-width: 68ch;
+  color: var(--muted); font-size: 14.5px; line-height: 1.6;
+  white-space: pre-line;
+}
+.ask .options { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+.ask .option { max-width: none; }
+.ask .option .hint { color: var(--muted); }
+.ask-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+/* The report has been read: the answers arrive where its button was. */
+.ask-answers { animation: page-in var(--duration-enter) var(--ease-enter); }
+.options + .ask-foot, .ask-error + .ask-foot { margin-top: 14px; }
+.ask-error { margin: 14px 0 0; color: var(--broken); font-size: 13px; }
+.ask-text {
+  flex: 1 1 220px; min-width: 0; height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line-firm); border-radius: 8px;
+  background: var(--sunk); color: var(--text); font-size: 14px;
+}
+.ask-text::placeholder { color: var(--faint); }
+.ask-text:focus { outline: none; border-color: var(--wants); }
+.ask-send {
+  height: 40px; padding: 0 20px;
+  border: 0; border-radius: 8px;
+  background: var(--wants); color: var(--on-accent);
+  font: 650 14px/1 var(--sans); cursor: pointer;
+  transition: opacity var(--duration-enter) var(--ease), filter 120ms var(--ease), transform var(--duration-press) var(--ease-exit);
+}
+.ask-send:disabled { opacity: 0.35; cursor: default; }
+.ask-report {
+  height: 40px; padding: 0 8px;
+  background: none; border: 0;
+  color: var(--muted); font: 500 14px/1 var(--sans); cursor: pointer;
+  transition: color 120ms var(--ease);
+}
+@media (hover: hover) {
+  .ask-send:not(:disabled):hover { filter: brightness(1.08); }
+  .ask-report:hover { color: var(--text); }
+}
+
+/* Answered: the tick is drawn, the body folds, and the card slides out from
+   between its neighbours. LEAVE_MS in Ask.tsx waits for exactly this. */
+.ask .tick-mark { position: absolute; right: 18px; top: 50%; margin-top: -9px; color: var(--wants); }
+.ask[data-state="leaving"] { border-color: var(--wants-dim); pointer-events: none; }
+.ask[data-state="leaving"] .ask-fold { grid-template-rows: 0fr; opacity: 0; }
+.ask[data-state="leaving"] { animation: leave 200ms var(--ease-exit) 320ms forwards; }
+@keyframes leave { to { opacity: 0; transform: translateX(24px); } }
+
+/* ── Everybody else ─────────────────────────────────────────────────── */
+
+.now-group { margin-bottom: 28px; }
+.now-group h3 {
+  display: flex; align-items: center; gap: 8px;
+  margin: 0 0 6px;
+  font: 600 13px/1.4 var(--sans); color: var(--muted);
+}
+.now-group[data-tone="busy"] h3 { color: var(--busy); }
+.now-group[data-tone="broken"] h3 { color: var(--broken); }
+.now-group ul { list-style: none; margin: 0; padding: 0; }
+.now-line {
+  display: grid;
+  grid-template-columns: minmax(110px, 180px) minmax(0, 1fr) auto;
+  align-items: baseline; gap: 16px;
+  width: 100%;
+  padding: 11px 10px; margin: 0 -10px;
+  box-sizing: content-box;
+  background: none; border: 0; border-top: 1px solid var(--line);
+  text-align: left; cursor: pointer;
+  transition: background 120ms var(--ease), transform var(--duration-press) var(--ease-exit);
+}
+@media (hover: hover) { .now-line:hover { background: var(--hover); } }
+.now-name { font: 600 14px/1.4 var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.now-detail { color: var(--muted); font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.now-elapsed { margin-left: 10px; font: 400 12px/1 var(--mono); font-variant-numeric: tabular-nums; }
+.now-project { color: var(--muted); font-size: 12.5px; }
+
+/* ── Workstations ───────────────────────────────────────────────────── */
+
+#stations { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.station {
+  border: 1px solid var(--line-firm);
+  border-radius: 12px;
+  background: var(--panel);
+  animation: page-in var(--duration-scene) var(--ease-enter) backwards;
+}
+.station:nth-child(2) { animation-delay: 50ms; }
+.station:nth-child(n + 3) { animation-delay: 100ms; }
+.station[data-state="asleep"] { background: none; border-color: var(--line); }
+.station-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px 20px; padding: 20px 22px 18px; }
+.station-who { flex: 1 1 300px; min-width: 0; }
+.station-who h3 {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 11px;
+  margin: 0 0 5px;
+  font: 600 18px/1.4 var(--sans); letter-spacing: -0.01em;
+}
+.station-name { overflow-wrap: anywhere; }
+.station-state { font: 500 13px/1 var(--sans); letter-spacing: 0; color: var(--muted); }
+.station[data-state="awake"] .station-state, .station[data-state="quiet"] .station-state { color: var(--wants); }
+.station[data-state="waking"] .station-state { color: var(--busy); }
+.station-facts { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.station-facts span { overflow-wrap: anywhere; }
+.station-rename {
+  width: min(320px, 60vw); height: 34px; padding: 0 10px;
+  border: 1px solid var(--wants); border-radius: 7px;
+  background: var(--sunk); outline: none;
+}
+
+/* Awake has a pulse: a ring that leaves the dot now and then. It is the one
+   thing on this page that loops, and it stops the moment the machine does. */
+.station-dot { position: relative; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--wants); }
+.station-dot::after {
+  content: ""; position: absolute; inset: 0; border-radius: 50%;
+  border: 1.5px solid var(--wants); opacity: 0;
+  animation: ping 3.2s var(--ease-enter) infinite;
+}
+@keyframes ping { 0% { transform: scale(1); opacity: 0.7; } 45%, 100% { transform: scale(2.6); opacity: 0; } }
+.station[data-state="waking"] .station-dot { background: var(--busy); animation: breathe 1.4s ease-in-out infinite; }
+.station[data-state="waking"] .station-dot::after,
+.station[data-state="asleep"] .station-dot::after { content: none; }
+.station[data-state="asleep"] .station-dot { background: none; box-shadow: inset 0 0 0 1.5px var(--faint); }
+
+.station-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.station-actions button {
+  height: 36px; padding: 0 14px;
+  border: 1px solid var(--line-firm); border-radius: 8px;
+  background: none; color: var(--text);
+  font: 500 13px/1 var(--sans); cursor: pointer;
+  transition: border-color 120ms var(--ease), background 120ms var(--ease), transform var(--duration-press) var(--ease-exit);
+}
+.station-actions button:disabled { opacity: 0.5; cursor: default; }
+.station-actions .station-new { background: var(--raised); font-weight: 600; }
+.station-actions .station-remove { color: var(--broken); border-color: var(--broken); }
+@media (hover: hover) {
+  .station-actions button:not(:disabled):hover { background: var(--hover); border-color: var(--wants-dim); }
+  .station-actions .station-remove:not(:disabled):hover { border-color: var(--broken); }
+}
+.station-say { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.55; }
+.station > .station-say { padding: 0 22px 18px; }
+#stations + .station-say { margin-top: 20px; }
+.station-error { color: var(--broken); }
+.station-say .link { padding: 0; background: none; border: 0; color: var(--wants); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+
+.station-rows {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 0 12px;
+  list-style: none; margin: 0; padding: 8px 12px 10px;
+  border-top: 1px solid var(--line);
+}
+.station-rows button {
+  display: flex; align-items: center; gap: 10px;
+  width: 100%; min-height: 38px; padding: 0 10px;
+  background: none; border: 0; border-radius: 7px;
+  text-align: left; cursor: pointer;
+  transition: background 120ms var(--ease), transform var(--duration-press) var(--ease-exit);
+}
+@media (hover: hover) { .station-rows button:hover { background: var(--hover); } }
+.station-row-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--faint); }
+.station-rows [data-status="working"] .station-row-dot,
+.station-rows [data-status="provisioning"] .station-row-dot { background: var(--busy); box-shadow: none; animation: breathe 2.4s ease-in-out infinite; }
+.station-rows [data-status="crashed"] .station-row-dot,
+.station-rows [data-status="provisioning_failed"] .station-row-dot { background: var(--broken); box-shadow: none; }
+.station-rows [data-waiting="true"] .station-row-dot { background: var(--wants); box-shadow: none; }
+.station-row-name { flex: none; max-width: 60%; font: 600 13.5px/1.4 var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.station-row-detail { min-width: 0; color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The model, in New: a door to the picker, drawn as the fields around it. */
+#f-model {
+  width: 100%; min-height: 42px; margin-bottom: 6px; padding: 0 13px;
+  border: 1px solid var(--line-firm); border-radius: 8px;
+  background: var(--sunk); color: var(--text);
+  font: 400 14px/1.3 var(--sans); text-align: left; cursor: pointer;
+  transition: border-color 120ms var(--ease), transform var(--duration-press) var(--ease-exit);
+}
+@media (hover: hover) { #f-model:hover { border-color: var(--wants-dim); } }
+
+/* New's "Run on". A choice between machines, drawn as the machines. */
+#f-stations { margin: 0 0 16px; padding: 0; border: 0; display: grid; gap: 6px; }
+#f-stations legend { padding: 0 0 6px; font: 500 11px/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.sheet form .station-choice {
+  display: flex; align-items: center; gap: 11px;
+  margin: 0; min-height: 42px; padding: 0 13px;
+  border: 1px solid var(--line-firm); border-radius: 8px;
+  font: 500 14px/1.3 var(--sans); letter-spacing: 0; text-transform: none; color: var(--text);
+  cursor: pointer;
+  transition: border-color var(--duration-enter) var(--ease), background var(--duration-enter) var(--ease);
+}
+.sheet form .station-choice input { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; opacity: 0; }
+.sheet form .station-choice:has(:checked) { border-color: var(--wants); background: var(--wants-dim); }
+.sheet form .station-choice:has(:focus-visible) { outline: 2px solid var(--wants); outline-offset: 2px; }
+.station-choice-name { flex: 1; }
+.station-choice-note { color: var(--muted); font-size: 12.5px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-glider, .plus-mark, .gear, .pane-mark path, .back-mark, .ask, .ask-fold { transition: none; }
+  #nav svg *, .nav-count, .mark-live, .tick-mark path, .working-mark rect, .page, .page-title,
+  .ask, .ask-answers, .station, .station-dot, .station-dot::after, .station-row-dot { animation: none !important; }
+}
+
+@media (max-width: 720px) {
+  /* The queue button in the header is this screen's "Now". */
+  #nav #nav-now, .nav-glider { display: none; }
+  #nav { --nav-row: 48px; }
+  #nav button { font-size: 16px; }
+  .page { padding: 18px 16px 40px; }
+  .page-back {
+    display: flex; align-items: center; justify-content: center;
+    width: 44px; height: 44px; margin: 0 0 10px -10px;
+    background: none; border: 0; color: var(--muted); cursor: pointer;
+  }
+  .station-head { padding: 18px 16px 16px; }
+  .station > .station-say { padding: 0 16px 16px; }
+  .station-actions, .station-actions button { flex: 1 1 auto; }
+  .station-actions button { height: 44px; }
+  .station-rows { padding: 6px; }
+  .station-rows button { min-height: 48px; }
+}
+
 /* ── Phone width ───────────────────────────────────────────────────────
    720px matches the one width breakpoint that already existed in this
    codebase, on the report template's side-by-side screenshot pair
@@ -5284,36 +5843,6 @@ button.badge-clear { font: inherit; letter-spacing: inherit; }
   }
   #unblock-answer:disabled { opacity: 0.4; cursor: default; }
   #unblock-foot { margin: 0 18px 28px; color: var(--faint); font-size: 12px; }
-
-  /* Nothing waiting is a real answer, said plainly and then got out of the
-     way - the quietest screen in the build, on purpose: it is what a
-     working bench looks like most of the time. */
-  #empty {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    text-align: center;
-    height: var(--visual-viewport-height, 100dvh);
-    gap: 10px;
-    padding: 24px;
-  }
-  #empty .mark-logo { opacity: 0.35; margin-bottom: 6px; }
-  #empty-title { font: 600 19px/1.35 var(--sans); color: var(--text); }
-  #empty-note { margin: 0; color: var(--muted); font-size: 14px; max-width: 30ch; line-height: 1.5; }
-  #empty-roster {
-    margin-top: 20px;
-    background: none;
-    border: 1px solid var(--line-firm);
-    border-radius: 8px;
-    color: var(--text);
-    font: 500 13px/1 var(--sans);
-    padding: 11px 20px;
-    cursor: pointer;
-  }
-  @media (hover: hover) {
-    #empty-roster:hover { border-color: var(--wants-dim); color: var(--wants); }
-  }
 
   /* ── Dispatching a hand-off from a phone (#75) ─────────────────────────
      The sheet itself already fits - it is `min(540px, 92vw)`. What did not

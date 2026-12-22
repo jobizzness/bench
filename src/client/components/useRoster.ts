@@ -12,6 +12,7 @@ import {
 } from "../remote-roster.js";
 import { heartbeat, stopWatching, deviceId, HEARTBEAT_MS } from "../remote-presence.js";
 import { useLocalMachineId } from "./useLocalMachineId.js";
+import { WAKING_GRACE_MS, type Workstation } from "../workstations.js";
 
 export interface Roster {
   rows: RosterRow[];
@@ -25,8 +26,12 @@ export interface Roster {
    * gates the poll" in the design). Shown as waking rather than inventing an
    * empty roster for it; see `App.tsx`. Cannot always be told apart from a
    * machine with nothing broadcast on it at all - both look the same from
-   * here - so this over-reports "waking" rather than under-reporting it. */
+   * here - so it is only said for as long as waking could still be true,
+   * see `WAKING_GRACE_MS`. */
   wakingMachines: RemoteMachine[];
+  /** Every computer running Bench on this account, the one serving this page
+   * first. */
+  workstations: Workstation[];
   /** A remote machine whose own daemon says it is spending its Firestore
    * write budget faster than it would like - see "The write budget" in the
    * design. The cockpit says so rather than quietly slowing down unnoticed. */
@@ -135,6 +140,8 @@ function useLocalRoster(): Pick<Roster, "rows" | "live" | "pinnedKeyNotice" | "s
  */
 function useRemoteRoster(watching: string | null): {
   rows: RosterRow[]; uid: string | null; wakingMachines: RemoteMachine[]; degradedMachines: RemoteMachine[];
+  machines: RemoteMachine[]; localId: string | null; localMachine: RemoteMachine | null;
+  mirrored: ReadonlySet<string>;
 } {
   const uid = getAuth(firebaseApp()).currentUser?.uid ?? null;
   const db: Firestore | null = uid === null ? null : firestore();
@@ -274,17 +281,38 @@ function useRemoteRoster(watching: string | null): {
     [byMachine, machines, uid],
   );
 
+  // When each machine was first seen up with nothing to say, so "waking" can
+  // run out. Kept across renders and dropped the moment it mirrors or sleeps.
+  const silentSince = useRef(new Map<string, number>());
+  const [graceTick, setGraceTick] = useState(0);
   const wakingMachines = useMemo(() => {
     const now = Date.now();
-    return machines.filter((m) => !machineIsAsleep(m, now) && !byMachine.has(m.id));
-  }, [machines, byMachine]);
+    const silent = machines.filter((m) => !machineIsAsleep(m, now) && !byMachine.has(m.id));
+    const ids = new Set(silent.map((m) => m.id));
+    for (const id of silentSince.current.keys()) if (!ids.has(id)) silentSince.current.delete(id);
+    for (const id of ids) if (!silentSince.current.has(id)) silentSince.current.set(id, now);
+    return silent.filter((m) => now - silentSince.current.get(m.id)! < WAKING_GRACE_MS);
+  }, [machines, byMachine, graceTick]);
+
+  // Nothing else is guaranteed to re-render when the grace runs out: a quiet
+  // machine is one that sends nothing.
+  const wakingKey = wakingMachines.map((m) => m.id).join(",");
+  useEffect(() => {
+    if (wakingKey === "") return;
+    const oldest = Math.min(...wakingKey.split(",").map((id) => silentSince.current.get(id) ?? Date.now()));
+    const timer = setTimeout(() => setGraceTick((n) => n + 1), Math.max(0, oldest + WAKING_GRACE_MS - Date.now()) + 50);
+    return () => clearTimeout(timer);
+  }, [wakingKey, graceTick]);
 
   const degradedMachines = useMemo(
     () => machines.filter((m) => byMachine.get(m.id)?.degraded === true),
     [machines, byMachine],
   );
 
-  return { rows, uid, wakingMachines, degradedMachines };
+  const localMachine = allMachines.find((m) => m.id === local.id) ?? null;
+  const mirrored = useMemo(() => new Set(byMachine.keys()), [byMachine]);
+
+  return { rows, uid, wakingMachines, degradedMachines, machines, localId: local.id, localMachine, mirrored };
 }
 
 /** Which of the currently-mirrored machines a session actually belongs to,
@@ -396,8 +424,38 @@ export function useRoster(watching: string | null = null): Roster {
     setActiveMachine(watchedRow?.machine && remote.uid ? { uid: remote.uid, machineId: watchedRow.machine.id } : null);
   }, [watchedRow, remote.uid]);
 
+  const { machines, localId, localMachine, mirrored, uid, wakingMachines, degradedMachines } = remote;
+  const workstations = useMemo((): Workstation[] => {
+    const now = Date.now();
+    const list: Workstation[] = [];
+    // The page's own daemon answers over the socket, so whether that is up is
+    // a better account of it than its own heartbeat.
+    if (local.live !== null || localId !== null) {
+      list.push({
+        id: localId, name: localMachine?.name ?? "This computer", here: true,
+        state: local.live === false ? "asleep" : "awake",
+        lastSeen: localMachine?.lastSeen ?? null,
+        platform: localMachine?.platform ?? "", version: localMachine?.version ?? "",
+        slow: false, ref: null,
+      });
+    }
+    const waking = new Set(wakingMachines.map((m) => m.id));
+    const slow = new Set(degradedMachines.map((m) => m.id));
+    for (const m of uid === null ? [] : machines) {
+      list.push({
+        id: m.id, name: m.name, here: false,
+        state: machineIsAsleep(m, now) ? "asleep" : mirrored.has(m.id) ? "awake" : waking.has(m.id) ? "waking" : "quiet",
+        lastSeen: m.lastSeen, platform: m.platform, version: m.version,
+        slow: slow.has(m.id), ref: { uid: uid!, machineId: m.id },
+      });
+    }
+    // The ones you can use above the ones you cannot.
+    return list.sort((a, b) => Number(a.state === "asleep") - Number(b.state === "asleep"));
+  }, [local.live, localId, localMachine, machines, mirrored, uid, wakingMachines, degradedMachines]);
+
   return {
     rows,
+    workstations,
     live: local.live,
     wakingMachines: remote.wakingMachines,
     degradedMachines: remote.degradedMachines,

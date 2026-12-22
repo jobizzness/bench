@@ -18,6 +18,10 @@
         "//": "A specialist has a URL, and the cockpit reads the id back out of the path. Static hosting has to be told that /s/<id> is the same document.",
         "source": "/s/**",
         "destination": "/index.html"
+      },
+      {
+        "source": "/workstations",
+        "destination": "/index.html"
       }
     ],
     "headers": [

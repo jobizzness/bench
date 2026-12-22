@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { pathForSession, sessionFromPath } from "../route.js";
+import { isWorkstationsPath, pathForSession, sessionFromPath, WORKSTATIONS_PATH } from "../route.js";
 
 /**
  * Which specialist is on the stage, kept in the URL.
@@ -13,23 +13,41 @@ export function useSelection(): {
   selectedId: string | null;
   /** null deselects — what closing the specialist you were reading does. */
   select: (id: string | null) => void;
+  /** Whether the workstations page is in front instead of a specialist or
+   * the home screen. A place with a URL, for the same reason a specialist is
+   * one: a reload and the back button should both mean what they look like. */
+  workstations: boolean;
+  openWorkstations: () => void;
 } {
   const [selectedId, setSelectedId] = useState<string | null>(
     () => sessionFromPath(location.pathname),
   );
+  const [workstations, setWorkstations] = useState(() => isWorkstationsPath(location.pathname));
 
   useEffect(() => {
-    const onPop = () => setSelectedId(sessionFromPath(location.pathname));
+    const onPop = () => {
+      setSelectedId(sessionFromPath(location.pathname));
+      setWorkstations(isWorkstationsPath(location.pathname));
+    };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
 
   const select = useCallback((id: string | null) => {
     setSelectedId(id);
-    if (sessionFromPath(location.pathname) !== id) {
+    setWorkstations(false);
+    if (sessionFromPath(location.pathname) !== id || isWorkstationsPath(location.pathname)) {
       history.pushState({ id }, "", pathForSession(id, location.search));
     }
   }, []);
 
-  return { selectedId, select };
+  const openWorkstations = useCallback(() => {
+    setSelectedId(null);
+    setWorkstations(true);
+    if (!isWorkstationsPath(location.pathname)) {
+      history.pushState({ workstations: true }, "", `${WORKSTATIONS_PATH}${location.search}`);
+    }
+  }, []);
+
+  return { selectedId, select, workstations, openWorkstations };
 }
