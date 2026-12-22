@@ -1,4 +1,5 @@
 import { DEFAULT_MODEL } from "../shared/models.js";
+import type { Settings } from "../shared/settings.js";
 import type { SessionRecord } from "./store.js";
 
 /**
@@ -23,4 +24,19 @@ export function retireRecord(record: SessionRecord): string | null {
   record.resumable = false;
   delete record.runtimeSessionId;
   return was;
+}
+
+/**
+ * The same for settings saved while Devin existed: a role default on a
+ * retired model is dropped, so the role falls back to the default the way an
+ * unset one does, and a retired review model is reset to the default. Left
+ * alone, Claude would be started on a model id it does not know, and every
+ * later save from the cockpit would be refused for carrying it back.
+ */
+export function retireSettings(settings: Settings): Settings {
+  const roleModels = Object.fromEntries(
+    Object.entries(settings.roleModels).filter(([, model]) => !isRetiredModel(model)),
+  );
+  const reviewModel = isRetiredModel(settings.reviewModel) ? DEFAULT_MODEL : settings.reviewModel;
+  return { ...settings, roleModels, reviewModel };
 }
