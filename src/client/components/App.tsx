@@ -24,11 +24,13 @@ import { IntakeCard } from "./IntakeCard.js";
 import { IntakeSheet } from "./IntakeSheet.js";
 import { BrainMark } from "./BrainMark.js";
 import { Mark } from "./Mark.js";
+import { Finder } from "./Finder.js";
 import { Nav, type View } from "./Nav.js";
 import { Now } from "./Now.js";
 import { PlusMark } from "./PlusMark.js";
 import { Workstations } from "./Workstations.js";
 import { useBump } from "./useBump.js";
+import { useFinder } from "./useFinder.js";
 import { Offline } from "./Offline.js";
 import { ServerSetup } from "./ServerSetup.js";
 import { SignIn } from "./SignIn.js";
@@ -159,11 +161,13 @@ export function App() {
   // Whose report it is, when it was opened from the home screen and nobody
   // is on the stage to say so.
   const [reportOf, setReportOf] = useState<string | null>(null);
+  const finder = useFinder(selectedId);
   const readReports = useReadReports();
   const [creating, setCreating] = useState(false);
   // Which machine New was asked for on - null is "you decide".
   const [newOn, setNewOn] = useState<string | null>(null);
-  const openNew = (on: string | null = null) => { setNewOn(on); setCreating(true); };
+  const [newIn, setNewIn] = useState("");
+  const openNew = (on: string | null = null, project = "") => { setNewOn(on); setNewIn(project); setCreating(true); };
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
@@ -195,8 +199,8 @@ export function App() {
   useDocumentTitle(rows, selectedId);
 
   const state = useMemo(
-    () => ({ rows, selectedId, live, justAnswered: landing.justAnswered, newIds, workstations }),
-    [rows, selectedId, live, landing.justAnswered, newIds, workstations],
+    () => ({ rows, selectedId, live, justAnswered: landing.justAnswered, newIds, workstations, query: finder.query, aimedId: finder.aimedId }),
+    [rows, selectedId, live, landing.justAnswered, newIds, workstations, finder.query, finder.aimedId],
   );
   const actions = useMemo(() => ({ select, closeSpecialist }), [select, closeSpecialist]);
 
@@ -560,12 +564,16 @@ export function App() {
             onWorkstations={openWorkstations}
           />
 
+          <Finder finder={finder} />
+
           {/* `data-settled` plays a one-shot settle (#93) the instant
               `advance` finds nothing left waiting - never on mount, since
               `justCleared` only ever flips true from inside that crossing.
               See usePhoneLanding.ts and the `#roster-list[data-settled]`
               rule in styles.css. */}
-          <ul id="roster-list" data-settled={landing.justCleared}><Roster /></ul>
+          <ul id="roster-list" data-settled={landing.justCleared} data-narrowed={finder.narrowed}>
+            <Roster finder={finder} onNew={(project) => openNew(null, project)} />
+          </ul>
 
           {/* A remote machine that is running but has not mirrored anything
               for this viewer yet - idling can take up to a minute to notice
@@ -787,6 +795,7 @@ export function App() {
       <NewSessionDialog
         open={creating}
         on={newOn}
+        project={newIn}
         onClose={() => setCreating(false)}
         onNeedKey={() => { setCreating(false); setSettingsOpen(true); }}
       />

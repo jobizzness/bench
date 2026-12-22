@@ -4610,6 +4610,149 @@ button.badge-clear { font: inherit; letter-spacing: inherit; }
   text-align: center;
 }
 
+/* ── Finding somebody ─────────────────────────────────────────────────── */
+
+#finder { flex: none; padding: 10px 12px; border-bottom: 1px solid var(--line); display: grid; gap: 8px; }
+#find-field {
+  display: flex; align-items: center; gap: 9px;
+  height: 36px; padding: 0 8px 0 11px;
+  border: 1px solid var(--line-firm); border-radius: 8px;
+  background: var(--sunk); color: var(--muted);
+  transition: border-color 120ms var(--ease);
+}
+#find-field:focus-within { border-color: var(--wants); }
+#find { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; color: var(--text); font: 400 13.5px/1 var(--sans); }
+#find:focus { outline: none; }
+#find::placeholder { color: var(--muted); }
+#find-field kbd { flex: none; font: 400 11px/1 var(--mono); color: var(--muted); }
+#find-clear {
+  flex: none; width: 24px; height: 24px; padding: 0;
+  background: none; border: 0; border-radius: 5px;
+  color: var(--muted); font-size: 17px; line-height: 1; cursor: pointer;
+  animation: pop var(--duration-enter) var(--ease);
+}
+@media (hover: hover) { #find-clear:hover { color: var(--text); background: var(--hover); } }
+.find-mark { flex: none; }
+#find-field:focus-within .find-mark { color: var(--wants); animation: look calc(var(--duration-scene) * 1.6) var(--ease); }
+@keyframes look {
+  0%, 100% { transform: none; }
+  30% { transform: translate(-1.5px, -1.5px) rotate(-14deg); }
+  65% { transform: translate(1.5px, -0.5px) rotate(10deg); }
+}
+
+#find-shows { display: flex; align-items: center; gap: 6px; }
+/* Three equal parts, so the highlight can travel by whole widths of itself. */
+.shows { position: relative; flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.shows-glider {
+  position: absolute; inset: 0 auto 0 0; width: calc(100% / 3);
+  border-radius: 6px; background: var(--hover); box-shadow: inset 0 0 0 1px var(--line);
+  transform: translateX(calc(var(--show-at) * 100%));
+  transition: transform var(--duration-enter) var(--ease);
+}
+.shows button {
+  position: relative; height: 28px; padding: 0 2px;
+  background: none; border: 0; border-radius: 6px;
+  color: var(--muted); font: 500 12px/1 var(--sans); white-space: nowrap; cursor: pointer;
+  transition: color 120ms var(--ease), transform var(--duration-press) var(--ease-exit);
+}
+.shows button[aria-pressed="true"] { color: var(--text); }
+.shows-count { margin-left: 2px; font-variant-numeric: tabular-nums; }
+.shows [data-show="needs"] .shows-count { color: var(--wants); }
+.shows [data-show="working"] .shows-count { color: var(--busy); }
+#fold-all {
+  flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0;
+  background: none; border: 0; border-radius: 6px; color: var(--muted); cursor: pointer;
+}
+#fold-all:disabled { opacity: 0.35; cursor: default; }
+.fold-mark path { transition: transform var(--duration-enter) var(--ease); }
+/* Apart is open; folded, each has turned round to face the other. */
+.fold-mark path { transform-box: fill-box; transform-origin: center; }
+#fold-all[data-folded="false"] .fold-mark path { transform: scaleY(-1); }
+@media (hover: hover) {
+  .shows button:hover { color: var(--text); }
+  #fold-all:not(:disabled):hover { color: var(--text); background: var(--hover); }
+  #fold-all:not(:disabled):hover .fold-mark path:first-child { transform: translateY(-1px); }
+  #fold-all:not(:disabled):hover .fold-mark path:last-child { transform: translateY(1px); }
+  #fold-all[data-folded="false"]:not(:disabled):hover .fold-mark path:first-child { transform: translateY(1px) scaleY(-1); }
+  #fold-all[data-folded="false"]:not(:disabled):hover .fold-mark path:last-child { transform: translateY(-1px) scaleY(-1); }
+}
+
+.row mark, .group > summary mark { background: none; color: inherit; border-radius: 2px; box-shadow: 0 0 0 1px var(--wants-dim), inset 0 0 0 20px var(--wants-dim); }
+.row[data-aimed] { background: var(--hover); box-shadow: inset 0 0 0 1px var(--wants); border-radius: 6px; }
+/* Clear of the project heading stuck to the top of the list. */
+.row { scroll-margin: 44px 0 12px; }
+#find-nobody { padding: 22px 18px; color: var(--muted); font-size: 13.5px; }
+#find-nobody p { margin: 0 0 12px; overflow-wrap: anywhere; }
+#find-nobody button {
+  max-width: 100%; padding: 9px 13px;
+  border: 1px solid var(--line-firm); border-radius: 8px; background: none;
+  color: var(--text); font: 500 13px/1.3 var(--sans); text-align: left; overflow-wrap: anywhere; cursor: pointer;
+}
+.hide-project[data-hidden="true"] { opacity: 1; }
+
+/* A project is something you look for by name, so its name is set to be read
+   rather than as a label over the rows. */
+.group > summary { text-transform: none; letter-spacing: 0; }
+.group > summary > span:first-child {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 600 13px/1.4 var(--sans); color: var(--muted);
+  transition: color 120ms var(--ease);
+}
+.group > summary .count { flex: none; white-space: nowrap; text-transform: uppercase; }
+.group > summary .hide-project, .group > summary .target-editor { flex: none; }
+.group > summary[data-holds-selected="true"] > span:first-child { color: var(--text); }
+@media (hover: hover) { .group > summary:hover > span:first-child { color: var(--text); } }
+
+.flat-rows .row { padding-top: 7px; padding-bottom: 8px; }
+.meta-place { font: 400 12px/1.3 var(--sans); color: var(--muted); max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A folded project, one line of it. Its two controls take no room until they
+   are wanted, and then they take the dots'. */
+.group:not([open]) > summary { position: relative; }
+.group:not([open]) > summary:not(:hover):not(:has(:focus-visible)) :is(.hide-project[data-hidden="false"], .target-editor[data-outcome="idle"]) { position: absolute; }
+@media (hover: hover) { .group:not([open]) > summary:hover .pips { display: none; } .group:not([open]) > summary:hover .count { margin-left: auto; } }
+.pips { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.pips + .count { margin-left: 0; min-width: 14px; text-align: right; }
+.pips i { width: 6px; height: 6px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--faint); }
+.pips i[data-status="working"], .pips i[data-status="provisioning"] { background: var(--busy); box-shadow: none; animation: breathe 2.4s ease-in-out infinite; }
+.pips i[data-status="crashed"], .pips i[data-status="provisioning_failed"] { background: var(--broken); box-shadow: none; }
+.pips i[data-waiting="true"] { background: var(--wants); box-shadow: none; animation: none; }
+.group > summary[data-holds-selected="true"] { color: var(--text); background: var(--raised); }
+.group:not([open]) > summary { padding-top: 11px; padding-bottom: 11px; }
+
+/* Folding slides, where the browser can animate to a height it works out
+   itself. Elsewhere it is the plain disclosure it always was. */
+@supports (interpolate-size: allow-keywords) {
+  .group { interpolate-size: allow-keywords; }
+  .group::details-content {
+    height: 0; overflow: clip;
+    transition: height var(--duration-enter) var(--ease), content-visibility var(--duration-enter) allow-discrete;
+  }
+  .group[open]::details-content { height: auto; }
+  /* Not while typing: thirty groups sliding under a search is a list you
+     cannot read until you stop. */
+  #roster-list[data-narrowed="true"] .group::details-content { transition: none; }
+}
+
+.now-more { padding: 11px 0; background: none; border: 0; color: var(--muted); font: 500 13.5px/1.4 var(--sans); cursor: pointer; }
+@media (hover: hover) { .now-more:hover { color: var(--text); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .shows-glider, .fold-mark path, .group::details-content { transition: none; }
+  .find-mark, #find-clear, .pips i { animation: none !important; }
+}
+@media (max-width: 720px) {
+  #finder { padding: 10px 14px; }
+  #find-field { height: 44px; }
+  /* 16px, or iOS zooms the page to the field. */
+  #find { font-size: 16px; }
+  #find-field kbd { display: none; }
+  #find-clear { width: 40px; height: 40px; }
+  .shows button, #fold-all { height: 40px; }
+  #fold-all { width: 40px; }
+  .shows button { font-size: 13.5px; }
+}
+
 /* The count is in the nav above the breakpoint; the button that opens the
    queue over whatever you are reading is the phone's way in, where there is
    no home screen beside the roster. */

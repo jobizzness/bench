@@ -23,6 +23,10 @@ export interface BenchState {
   newIds: ReadonlySet<string>;
   /** Every computer running Bench on this account. */
   workstations: Workstation[];
+  /** What is being looked for on the roster, and the row Enter would open -
+   * see useFinder.ts. */
+  query?: string;
+  aimedId?: string | null;
 }
 
 export interface BenchActions {

@@ -3,13 +3,14 @@ import type { RosterRow } from "../../shared/types.js";
 import { useBenchActions, useBenchState } from "./context.js";
 import { primaryWaiting, waitingKey, wantsAttention } from "../waiting.js";
 import { machinesDiffer, shortName } from "../workstations.js";
+import { Hit } from "./Hit.js";
 import { Meta } from "./Meta.js";
 import { GripMark } from "./GripMark.js";
 import { useArrival } from "./useArrival.js";
 
 /** One specialist in the roster: its name, its quiet line, and the two things
  * you can do to the row itself - move it, or close it. */
-export function Row({ row, selected, held = false, onTake, onNudge, nested = false, children }: {
+export function Row({ row, selected, held = false, onTake, onNudge, nested = false, place, children }: {
   row: RosterRow;
   selected: boolean;
   /** True while this is the row in the air. */
@@ -26,11 +27,13 @@ export function Row({ row, selected, held = false, onTake, onNudge, nested = fal
   /** True for a tab another specialist opened, drawn under it rather than
    * loose in the group. */
   nested?: boolean;
+  /** Its project, for a list with no project headings to say it. */
+  place?: string;
   /** That specialist's own openers, nested one level deeper still. */
   children?: ReactNode;
 }) {
   const { select, closeSpecialist } = useBenchActions();
-  const { rows, justAnswered, newIds } = useBenchState();
+  const { rows, justAnswered, newIds, aimedId } = useBenchState();
   // A specialist genuinely appearing, not the roster being redrawn or a
   // pane un-hiding it - see `useRoster.ts`'s own `newIds` and #82.
   const arrival = useArrival(newIds.has(row.id), "row");
@@ -59,6 +62,9 @@ export function Row({ row, selected, held = false, onTake, onNudge, nested = fal
       <div
         className={`row${arrival.className ? ` ${arrival.className}` : ""}`}
         onTransitionEnd={arrival.onTransitionEnd}
+        data-id={row.id}
+        // What Enter would open, while somebody is being looked for.
+        data-aimed={aimedId === row.id ? true : undefined}
         data-status={row.status}
         // Status is not the same question as "does this want me". A specialist
         // that answered and wrote no report is awaiting_decision too, and the
@@ -78,7 +84,7 @@ export function Row({ row, selected, held = false, onTake, onNudge, nested = fal
         onClick={() => select(row.id)}
       >
         <div className="label">
-          <span className="label-name">{row.label}</span>
+          <span className="label-name"><Hit text={row.label} /></span>
           {/* Only ever set on a row from another machine's mirror - see
               "The merged roster" in the design. Absent means "here", so a
               roster with nothing broadcast from elsewhere looks exactly like
@@ -97,7 +103,7 @@ export function Row({ row, selected, held = false, onTake, onNudge, nested = fal
         {/* Everything that is not its name, in one quiet line. The rail already
             says what the status is, in colour, so the word is not repeated
             here. */}
-        <Meta row={row} />
+        <Meta row={row} place={place} />
         {/* A real button, not a decorated handle: dragging is a pointer gesture
             and the arrows are the same move for a hand that never leaves the
             keyboard. Only where there is an order to disturb. */}

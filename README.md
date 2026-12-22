@@ -45,6 +45,9 @@ subagents, web search. Bench supervises it; it does not replace it.
 - **It opens on what needs you.** *Now* lists every decision waiting, across
   every project, with its report: read it, press a number, press `Enter`, and
   the next one opens. What is working, stopped or idle is underneath.
+- **Nobody is a scroll away.** `Ctrl K` finds a project or a specialist by name
+  or by what they are doing, and `Enter` opens it. Show only who needs you or
+  who is working, or fold every project to a line with a dot per specialist.
 - **Workstations.** Every computer running Bench on your account, whether it is
   awake, and who is on it. Start a specialist on any of them from here.
 - **Decisions, not transcripts.** Reports render as pages with numbered options.

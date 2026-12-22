@@ -44,12 +44,14 @@ function startingStation(awake: Workstation[]): string | null {
  * you type at it, not a field in here — this dialog only decides where it
  * lives and what it costs.
  */
-export function NewSessionDialog({ open, on = null, onClose, onNeedKey }: {
+export function NewSessionDialog({ open, on = null, project: wanted = "", onClose, onNeedKey }: {
   open: boolean;
   /** The machine it was asked for on, by `stationKey`. Null leaves it to
    * where you are: the open specialist's machine, or the one serving this
    * page. */
   on?: string | null;
+  /** What to start the project field on. */
+  project?: string;
   onClose: () => void;
   /** Take the developer to where an OpenRouter key is set. This dialog closes
    * on the way: Settings is a modal too, and two stacked on each other is a
@@ -92,7 +94,7 @@ export function NewSessionDialog({ open, on = null, onClose, onNeedKey }: {
     if (!open) { if (dialog.open) dialog.close?.(); return; }
 
     setError("");
-    setProject("");
+    setProject(wanted);
     setLabel("");
     setPicked(null);
     setRole(DEFAULT_ROLE);

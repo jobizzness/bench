@@ -12,6 +12,9 @@ import { WorkingMark } from "./WorkingMark.js";
 const BROKEN = new Set(["crashed", "provisioning_failed"]);
 const BUSY = new Set(["working", "provisioning"]);
 
+/** Idle is the group you came here least for, and the one that grows. */
+const IDLE = 6;
+
 /**
  * Where Bench opens: what needs you, answered here, and under it what
  * everybody else is doing.
@@ -32,6 +35,7 @@ export function Now({ items, isRead, onReport, onAnswered, onNew }: {
   const { select } = useBenchActions();
   const hidden = useHiddenProjects();
   const [picked, setPicked] = useState<string | null>(null);
+  const [allIdle, setAllIdle] = useState(false);
 
   const settled = (row: RosterRow) => justAnswered.has(waitingKey(row));
   const wants = rows.filter((row) => wantsAttention(row) && !settled(row));
@@ -121,7 +125,12 @@ export function Now({ items, isRead, onReport, onAnswered, onNew }: {
         )}
         {idle.length > 0 && (
           <Group name="Nothing needed" tone="idle">
-            {idle.map((row) => <Line key={row.id} row={row} onOpen={() => select(row.id)}>{row.detail}</Line>)}
+            {(allIdle ? idle : idle.slice(0, IDLE)).map((row) => (
+              <Line key={row.id} row={row} onOpen={() => select(row.id)}>{row.detail}</Line>
+            ))}
+            {!allIdle && idle.length > IDLE && (
+              <li><button type="button" className="now-more" onClick={() => setAllIdle(true)}>{idle.length - IDLE} more</button></li>
+            )}
           </Group>
         )}
       </div>
