@@ -37,4 +37,13 @@ describe("the order projects are in", () => {
   it("puts the project that was named first when somebody is looking", () => {
     expect(groupRows([row({ id: "5", project: "/w/aaa", label: "panda" }), ...rows], "anda")[0][0]).toBe("/w/anda");
   });
+  it("sinks a folded project below the open ones, each half still by name (#220)", () => {
+    expect(groupRows(rows, "", new Set(["/w/anda"])).map(([p]) => p)).toEqual(["/w/realpeep", "/w/Zed", "/w/anda"]);
+    expect(groupRows(rows, "", new Set(["/w/Zed", "/w/anda"])).map(([p]) => p)).toEqual(["/w/realpeep", "/w/anda", "/w/Zed"]);
+  });
+  it("is plain name order when everything or nothing is folded", () => {
+    const all = new Set(["/w/anda", "/w/realpeep", "/w/Zed"]);
+    expect(groupRows(rows, "", all).map(([p]) => p)).toEqual(["/w/anda", "/w/realpeep", "/w/Zed"]);
+    expect(groupRows(rows, "", new Set()).map(([p]) => p)).toEqual(["/w/anda", "/w/realpeep", "/w/Zed"]);
+  });
 });

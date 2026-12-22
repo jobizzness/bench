@@ -77,7 +77,7 @@ export function Roster({ finder, onNew }: {
 
   return (
     <>
-      {groupRows(shown, typed).map(([project, all]) => (
+      {groupRows(shown, typed, narrowed ? undefined : finder.folded).map(([project, all]) => (
         <RosterGroup
           key={project}
           project={project}
