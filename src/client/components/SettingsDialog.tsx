@@ -191,21 +191,6 @@ export function SettingsDialog({ open, onClose, activeMachineName }: {
           and selectable either way.
         </p>
 
-        <div className="check">
-          <input
-            type="checkbox" id="s-devin"
-            checked={draft.showDevin}
-            onChange={(event) => setDraft({ ...draft, showDevin: event.target.checked })}
-          />
-          <label htmlFor="s-devin">Offer Devin in the model picker</label>
-        </div>
-        <p className="field-note" id="s-devin-note">
-          Off by default. The Devin runtime is still installed and a specialist
-          already on it keeps running - this only decides whether new ones can
-          be pointed at it, and whether opening the picker asks the machine for
-          Devin's model list at all.
-        </p>
-
         <details id="s-preview" open={framing !== ""}>
           <summary>What a specialist is told</summary>
           <pre id="s-framing">

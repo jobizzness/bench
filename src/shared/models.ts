@@ -20,16 +20,11 @@ import { isAutoRouter } from "./auto-routers.js";
  *
  * A third kind: local runtimes. These are bare ids with no slash, and they
  * are not in MODELS — they are neither Anthropic aliases nor OpenRouter ids.
- * `DEVIN_MODEL` ("devin") is the first. `isModelId` accepts them explicitly;
- * `isProxied` correctly returns false for them; `modelLabel` gives them a
- * human name.
- *
- * Devin's own models are namespaced under it: `devin:adaptive`,
- * `devin:opus`, `devin:swe-2` (#114). A colon, not a slash, on purpose -
- * `isProxied` treats any id containing `/` as an OpenRouter model, and a
- * slash here would make every Devin model demand an OpenRouter key. Bare
- * `devin` stays valid and means "the account default", so a record written
- * before this existed keeps working unchanged.
+ * Antigravity (`agy`, `agy:<model>`) is the one there is. `isModelId` accepts
+ * them explicitly; `isProxied` correctly returns false for them; `modelLabel`
+ * gives them a human name. Their models are namespaced with a colon, not a
+ * slash, on purpose - `isProxied` treats any id containing `/` as an
+ * OpenRouter model.
  */
 export interface Model {
   /** What is passed to `claude --model`. */
@@ -40,44 +35,9 @@ export interface Model {
 }
 
 /**
- * The id for the Devin local runtime.
- *
- * Not in MODELS — it is neither an Anthropic alias nor an OpenRouter id. A
- * bare id with no slash, so `isProxied` correctly returns false and
- * `viaFor` returns undefined without needing an OpenRouter key.
- */
-export const DEVIN_MODEL = "devin";
-
-/** What namespaces a Devin model id: `devin:adaptive`, not `devin/adaptive`
- * — see the note on MODELS above for why the colon matters. */
-export const DEVIN_PREFIX = "devin:";
-
-/** Whether this id names the Devin runtime at all — the bare account
- * default or one of its namespaced families. The one place both spellings
- * are recognised together, so `runtimeFor` and `runningModelLabel` cannot
- * drift apart on what counts. */
-export function isDevinModel(id: string): boolean {
-  return id === DEVIN_MODEL || id.startsWith(DEVIN_PREFIX);
-}
-
-/**
- * The family to ask Devin for, from a namespaced id — `"adaptive"` from
- * `"devin:adaptive"`. `devin acp --model` takes this fuzzy family slug
- * directly (family, alias, or partial name) and resolves the effort variant
- * itself, which is the detail the picker offering families rather than all
- * 385 variants is deliberately not making the developer choose.
- *
- * Undefined for the bare account default and for anything not a Devin id —
- * both mean "nothing to override", which is what an absent `--model` is.
- */
-export function devinFamilyOf(id: string): string | undefined {
-  return id.startsWith(DEVIN_PREFIX) ? id.slice(DEVIN_PREFIX.length) : undefined;
-}
-
-/**
  * The id for the Antigravity local runtime.
  *
- * Like Devin, this is a local runtime that runs the `agy` CLI installed on
+ * A local runtime that runs the `agy` CLI installed on
  * the machine. Not in MODELS — it is neither an Anthropic alias nor an
  * OpenRouter id. A bare id with no slash, so `isProxied` correctly returns
  * false and `viaFor` returns undefined without needing an OpenRouter key.
@@ -141,11 +101,9 @@ export const REASONING_EFFORT_NOTE =
  */
 export function isModelId(value: unknown): value is string {
   if (typeof value !== "string" || value === "") return false;
-  if (value.startsWith(DEVIN_PREFIX)) return value.length > DEVIN_PREFIX.length;
   if (value.startsWith(ANTIGRAVITY_PREFIX)) return value.length > ANTIGRAVITY_PREFIX.length;
   if (value.startsWith(ANTIGRAVITY_LONG_PREFIX)) return value.length > ANTIGRAVITY_LONG_PREFIX.length;
   return MODELS.some((m) => m.id === value)
-    || value === DEVIN_MODEL
     || value === AGY_MODEL
     || value === ANTIGRAVITY_MODEL
     || value.includes("/");
@@ -167,8 +125,6 @@ export function isProxied(id: string): boolean {
  * heading.
  */
 export function modelLabel(id: string): string {
-  if (id === DEVIN_MODEL) return "Devin";
-  if (id.startsWith(DEVIN_PREFIX)) return `Devin: ${id.slice(DEVIN_PREFIX.length)}`;
   if (id === AGY_MODEL || id === ANTIGRAVITY_MODEL) return "Antigravity";
   if (id.startsWith(ANTIGRAVITY_PREFIX)) return `Antigravity: ${id.slice(ANTIGRAVITY_PREFIX.length)}`;
   if (id.startsWith(ANTIGRAVITY_LONG_PREFIX)) return `Antigravity: ${id.slice(ANTIGRAVITY_LONG_PREFIX.length)}`;
@@ -187,19 +143,8 @@ export function modelLabel(id: string): string {
  * rather than dropped. A router that changed its mind mid-turn can have
  * answered under more than one model; the first is shown, in the order it was
  * first seen, which is the same ordering `turnAnsweredBy` already keeps.
- *
- * Devin gets the same treatment for a different reason: `devin:adaptive`
- * names a family, not the effort variant it actually runs a turn on, and
- * bare `devin` names no model at all, only "whatever the account default
- * is". Once a turn has actually answered, `DevinSession` reports what it
- * resolved to (read off the ACP session's own `configOptions`), and that is
- * the more honest thing to show - not tagged `<auto>`, because picking
- * `devin:adaptive` was a real choice, unlike an OpenRouter auto router.
  */
 export function runningModelLabel(model: string, answeredBy: readonly string[] | null | undefined): string {
-  if (isDevinModel(model)) {
-    return answeredBy && answeredBy.length > 0 ? modelLabel(answeredBy[0]) : modelLabel(model);
-  }
   if (isAntigravityModel(model)) {
     if (!answeredBy || answeredBy.length === 0) return modelLabel(model);
     const resolved = answeredBy[0];

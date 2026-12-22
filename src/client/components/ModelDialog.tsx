@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { authFetch, postJson } from "../api.js";
 import {
-  MODELS, DEVIN_MODEL, DEVIN_PREFIX, isDevinModel, modelLabel, REASONING_EFFORT_NOTE,
+  MODELS, modelLabel, REASONING_EFFORT_NOTE,
   AGY_MODEL, ANTIGRAVITY_MODEL, ANTIGRAVITY_PREFIX, ANTIGRAVITY_LONG_PREFIX, isAntigravityModel,
 } from "../../shared/models.js";
 import { costOfTurn, dollars, multipleLabel, multipleOf, type Price } from "../../shared/cost.js";
@@ -16,17 +16,6 @@ export type { Listed };
 interface AntigravityModelEntry {
   id: string;
   label: string;
-}
-
-/** A Devin model family, from `/api/devin/models` (#114) — not the daemon's
- * own `DevinFamily`, kept as its own local shape the way `Listed` above is
- * kept separate from the daemon's, so the client never has to import daemon
- * code to draw a picker row. */
-interface DevinFamily {
-  id: string;
-  label: string;
-  aliases: string[];
-  contextWindow: number | null;
 }
 
 /** Vendors worth putting at the top. Everything else follows alphabetically —
@@ -121,16 +110,13 @@ function score(model: Listed, needle: string): number {
 }
 
 /**
- * The same idea as `score`, for a house's own rows - Devin's families and
- * Anthropic's aliases - which have no vendor and no catalogue price to rank
- * on, only an id, a label and any aliases to be found by (#141). Aliases
- * count because the Devin CLI lets a family be named by one
- * (`devin --model opus`) and a picker that could not find it by that name
- * would hide a real choice (#136).
+ * The same idea as `score`, for a house's own rows - Anthropic's aliases and
+ * Antigravity's models - which have no vendor and no catalogue price to rank
+ * on, only an id and a label to be found by (#141).
  */
-function houseScore(id: string, label: string, needle: string, aliases: readonly string[] = []): number {
+function houseScore(id: string, label: string, needle: string): number {
   if (needle === "") return 1;
-  const names = [id, label, ...aliases].map((value) => value.toLowerCase());
+  const names = [id, label].map((value) => value.toLowerCase());
   if (names.some((value) => value === needle)) return 4;
   if (names.some((value) => value.startsWith(needle))) return 3;
   if (names.some((value) => value.includes(needle))) return 2;
@@ -140,18 +126,17 @@ function houseScore(id: string, label: string, needle: string, aliases: readonly
 /**
  * Narrows and caps one house's own rows the same way the catalogue is
  * narrowed and capped above: ranked by `houseScore`, the one already on
- * pinned to the top wherever it ranks, cut to `SHOWN`. Shared by Devin's
- * families and Anthropic's aliases so a query moves both lists the same
+ * pinned to the top wherever it ranks, cut to `SHOWN`. Shared by Anthropic's
+ * aliases and Antigravity's models so a query moves both lists the same
  * way, and neither can drift from the other's rules by accident.
  */
 function rankHouse<T>(
   entries: readonly T[], needle: string,
   idOf: (item: T) => string, labelOf: (item: T) => string, modelOf: (item: T) => string,
   current: string,
-  aliasesOf: (item: T) => readonly string[] = () => [],
 ): { rows: T[]; total: number } {
   const scored = entries
-    .map((item) => ({ item, hit: houseScore(idOf(item), labelOf(item), needle, aliasesOf(item)) }))
+    .map((item) => ({ item, hit: houseScore(idOf(item), labelOf(item), needle) }))
     .filter((row) => row.hit > 0)
     .sort((a, b) => (a.hit !== b.hit ? b.hit - a.hit : labelOf(a.item).localeCompare(labelOf(b.item))))
     .map((row) => row.item);
@@ -165,8 +150,8 @@ function rankHouse<T>(
 }
 
 /**
- * One row in Devin's or Anthropic's own list - the same shape for both, so
- * the two read as one searched list rather than two shapes (#141). `at` is
+ * One row in a house's own list - the same shape for Anthropic and
+ * Antigravity, so they read as one searched list rather than two shapes (#141). `at` is
  * this row's place in the combined nav list the arrows walk; absent for a
  * row the arrows do not reach (the current-model fallback further down).
  */
@@ -210,9 +195,7 @@ function HouseOption({ modelId, label, subtitle, at, active, current, busy, onPi
  * `<option>`.
  *
  * Anthropic's four come first and are the one house visible without a
- * setting: no key to add, and a subscription already paid for. Devin had
- * that place when it was what this bench ran on (#141) and now sits behind
- * its own setting, off by default (#166). The auto-routers and the OpenRouter
+ * setting: no key to add, and a subscription already paid for. The auto-routers and the OpenRouter
  * catalogue sit behind a setting the developer turns on in Settings - shown
  * without a key when they are shown at all rather than hidden for want of
  * one, since "you could run this, here is what it needs" is worth more than
@@ -265,23 +248,12 @@ export function ModelDialog({
   const searchRef = useRef<HTMLInputElement>(null);
   const [listed, setListed] = useState<Listed[]>([]);
   const [hasKey, setHasKey] = useState(false);
-  /** Devin's model families (#114), read fresh every time the dialog opens -
-   * and only when that house is shown at all (#166). Empty either while
-   * still loading or because the daemon could not read them - `devin models
-   * list` has been observed refusing intermittently - and the two are drawn
-   * the same way: the account default button below is offered regardless,
-   * since it needs nothing from this list. */
-  const [devinFamilies, setDevinFamilies] = useState<DevinFamily[]>([]);
   /** Antigravity models, read fresh when the dialog opens. */
   const [agyModels, setAgyModels] = useState<AntigravityModelEntry[]>([]);
   /** Whether the OpenRouter catalogue and its auto-routers are shown - the
    * developer's own setting (`shared/settings.ts`), read fresh every time
-   * the dialog opens the same way `devinFamilies` and `listed` are. */
+   * the dialog opens the same way `listed` is. */
   const [showOpenRouter, setShowOpenRouter] = useState(false);
-  /** Whether the Devin house is shown, from the same setting record (#166).
-   * Off by default, so the ordinary open of this dialog draws Anthropic
-   * first and asks the daemon nothing about Devin. */
-  const [showDevin, setShowDevin] = useState(false);
   const [query, setQuery] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -345,25 +317,12 @@ export function ModelDialog({
         setError("Could not read OpenRouter's model list. Anthropic's models still work.");
       }
       setAgyModels(agyRes.ok ? ((await agyRes.json())?.models ?? []) : []);
-      // A daemon that cannot be asked reads as both houses hidden - the safe
-      // default, not a picker that silently opens onto three hundred models,
-      // and not one that shells out to `devin models list` on a guess.
+      // A daemon that cannot be asked reads as the catalogue hidden - the
+      // safe default, not a picker that silently opens onto three hundred
+      // models.
       const settings = settingsRes.ok ? (await settingsRes.json())?.settings : undefined;
-      const devinShown = settings?.showDevin ?? false;
       setShowOpenRouter(settings?.showOpenRouter ?? false);
-      setShowDevin(devinShown);
 
-      // Asked only when that house will actually be drawn (#166): this one
-      // shells out to `devin models list` on the daemon, which has been seen
-      // both refusing and hanging, and a hidden house has nothing to show
-      // for it. No note on failure here the way OpenRouter gets one above:
-      // the account default is always offered and needs nothing from this
-      // list, so an empty result reads the same whether the daemon could not
-      // run the command or simply found nothing else to add.
-      if (!devinShown) { setDevinFamilies([]); return; }
-      const devinRes = await authFetch("/api/devin/models");
-      if (!live) return;
-      setDevinFamilies(devinRes.ok ? ((await devinRes.json())?.families ?? []) : []);
     })();
     return () => { live = false; };
   }, [open]);
@@ -380,7 +339,6 @@ export function ModelDialog({
   /** What the developer is comparing against, in the words the picker uses
    * for it elsewhere. */
   const currentLabel = MODELS.find((m) => m.id === current)?.label
-    ?? (isDevinModel(current) ? modelLabel(current) : undefined)
     ?? (isAntigravityModel(current) ? modelLabel(current) : undefined)
     ?? shortName(listed.find((m) => m.id === current) ?? { id: current, name: current, vendor: "", contextLength: null, price: EMPTY_PRICE });
 
@@ -453,18 +411,7 @@ export function ModelDialog({
     return { rows: ordered.slice(0, SHOWN), total: scored.length };
   }, [listed, query, current, cheapest, priced]);
 
-  /** Devin's families, narrowed by the same query and capped the same way as
-   * the catalogue above - the account default itself is not in this list
-   * (it needs nothing from a search) and is always drawn regardless. */
-  const { rows: devinRows, total: devinTotal } = useMemo(
-    () => showDevin
-      ? rankHouse(devinFamilies, query.trim().toLowerCase(), (f) => f.id, (f) => f.label, (f) => `${DEVIN_PREFIX}${f.id}`, current, (f) => f.aliases ?? [])
-      : { rows: [], total: 0 },
-    [showDevin, devinFamilies, query, current],
-  );
-
-  /** Anthropic's four aliases, narrowed and capped the same way (#141) - the
-   * same rows Devin's families use, so the two read as one searched list. */
+  /** Anthropic's four aliases, narrowed and capped the same way (#141). */
   const { rows: anthropicRows, total: anthropicTotal } = useMemo(
     () => rankHouse(MODELS, query.trim().toLowerCase(), (m) => m.id, (m) => m.label, (m) => m.id, current),
     [query, current],
@@ -481,23 +428,18 @@ export function ModelDialog({
 
   /**
    * Every row the arrows and Enter can land on, in the order the dialog
-   * draws them: Devin's account default and its families where that house is
-   * shown at all, then Anthropic's aliases, then Antigravity, then the catalogue - which is
+   * draws them: Anthropic's aliases, then Antigravity, then the catalogue - which is
    * empty here whenever that house is hidden or there is no key to reach it,
    * the same rule that disables its rows to a mouse.
    */
   const navRows = useMemo(() => {
     const nav: Array<{ model: string }> = [];
-    if (showDevin) {
-      nav.push({ model: DEVIN_MODEL });
-      for (const family of devinRows) nav.push({ model: `${DEVIN_PREFIX}${family.id}` });
-    }
     for (const model of anthropicRows) nav.push({ model: model.id });
     if (showAgyDefault) nav.push({ model: AGY_MODEL });
     for (const model of agyRows) nav.push({ model: `${ANTIGRAVITY_PREFIX}${model.id}` });
     if (showOpenRouter && hasKey) for (const model of rows) nav.push({ model: model.id });
     return nav;
-  }, [showDevin, devinRows, anthropicRows, showAgyDefault, agyRows, showOpenRouter, hasKey, rows]);
+  }, [anthropicRows, showAgyDefault, agyRows, showOpenRouter, hasKey, rows]);
 
   // An arrow key that runs off the end of a filtered list would leave the
   // highlight on a row that is no longer there.
@@ -505,8 +447,8 @@ export function ModelDialog({
 
   /**
    * The specialist's own model, orphaned by a setting or by a failed model list
-   * rather than by the search: Anthropic's four are always drawn, but Devin and
-   * the catalogue vanish when their setting is off, and Antigravity's models
+   * rather than by the search: Anthropic's four are always drawn, but the
+   * catalogue vanishes when its setting is off, and Antigravity's models
    * vanish when `agy models` could not be read (#168). A specialist already running
    * one of those must not lose sight of what it is on.
    */
@@ -514,9 +456,7 @@ export function ModelDialog({
     || current === ANTIGRAVITY_MODEL
     || agyModels.some((m) => `${ANTIGRAVITY_PREFIX}${m.id}` === current || `${ANTIGRAVITY_LONG_PREFIX}${m.id}` === current);
 
-  const currentInHiddenHouse = isDevinModel(current)
-    ? !showDevin
-    : isAntigravityModel(current)
+  const currentInHiddenHouse = isAntigravityModel(current)
     ? !agyModelInHouse
     : !showOpenRouter && !MODELS.some((m) => m.id === current);
 
@@ -593,12 +533,9 @@ export function ModelDialog({
     row?.scrollIntoView?.({ block: "nearest" });
   }, [active]);
 
-  // Devin's own rows start at nav index 1 (0 is the account default) where
-  // that house is shown; Anthropic's pick up right after them, or at 0 when
-  // it is hidden, then Antigravity, and the catalogue's rows, when they are
-  // drawn at all, pick up right after those.
-  const anthropicOffset = showDevin ? 1 + devinRows.length : 0;
-  const antigravityOffset = anthropicOffset + anthropicRows.length;
+  // Anthropic's rows start at nav index 0, then Antigravity, and the
+  // catalogue's rows, when they are drawn at all, pick up right after those.
+  const antigravityOffset = anthropicRows.length;
   const agyDefaultOffset = antigravityOffset;
   const agyModelsOffset = antigravityOffset + (showAgyDefault ? 1 : 0);
   const catalogueOffset = agyModelsOffset + agyRows.length;
@@ -632,8 +569,8 @@ export function ModelDialog({
       </p>
 
       {/* First control in the dialog, above every list it filters -
-          Anthropic's aliases, and, when those houses are open, Devin's
-          families above them and the catalogue below. */}
+          Anthropic's aliases, Antigravity's models, and, when that house
+          is open, the catalogue below. */}
       <input
         id={own("search")}
         className="model-search"
@@ -650,65 +587,9 @@ export function ModelDialog({
         onKeyDown={onSearchKey}
       />
 
-      {/* Behind a setting and off by default (#166) - it was the first house
-          when Devin was what this bench ran on (#141), and the runtime it
-          offers is now the least reliable one here. Nothing about a
-          specialist already on it changes; it is only no longer offered. */}
-      {showDevin && (
-        <section className="model-house" data-house="devin">
-          <h3>Devin</h3>
-          <p className="field-note" data-house-note="devin">
-            Runs on the Devin agent installed on this machine. Requires{" "}
-            <code>devin auth login</code> once. No API key, no per-turn charge in Bench.
-            {devinFamilies.length === 0 && (
-              <> Its own model list could not be read just now — the account default still works.</>
-            )}
-          </p>
-          <div className="model-options">
-            <HouseOption
-              modelId={DEVIN_MODEL}
-              label="Account default"
-              subtitle="whatever the Devin account is set to"
-              at={0}
-              active={active === 0}
-              current={current === DEVIN_MODEL}
-              busy={busy}
-              onPick={() => void choose(DEVIN_MODEL)}
-              onHover={() => setActive(0)}
-            />
-            {devinRows.map((family, i) => {
-              const modelId = `${DEVIN_PREFIX}${family.id}`;
-              const at = i + 1;
-              return (
-                <HouseOption
-                  key={modelId}
-                  modelId={modelId}
-                  label={family.label}
-                  subtitle={family.id}
-                  at={at}
-                  active={active === at}
-                  current={current === modelId}
-                  busy={busy}
-                  onPick={() => void choose(modelId)}
-                  onHover={() => setActive(at)}
-                />
-              );
-            })}
-          </div>
-          {/* Said rather than silently done, the same as the catalogue below -
-              a list that stops at forty without saying so reads as forty. */}
-          {devinTotal > devinRows.length && (
-            <p className="field-note model-tally" id={own("devin-more")}>
-              {devinRows.length} of {devinTotal}. Keep typing to narrow it.
-            </p>
-          )}
-        </section>
-      )}
-
       {/* The house that needs no setting at all: no key to add, and a
-          subscription already paid for. On the same shared row UI as Devin's
-          above (#141) so the two read as one searched list rather than two
-          shapes, whichever of them is drawn. */}
+          subscription already paid for. On the same shared row UI as
+          Antigravity's below (#141) so they read as one searched list. */}
       <section className="model-house" data-house="anthropic">
         <h3>Anthropic</h3>
         <p className="field-note" data-house-note="anthropic">
@@ -718,7 +599,7 @@ export function ModelDialog({
         </p>
         <div className="model-options">
           {anthropicRows.map((model, i) => {
-            const at = anthropicOffset + i;
+            const at = i;
             return (
               <HouseOption
                 key={model.id}
@@ -793,7 +674,7 @@ export function ModelDialog({
       </section>
 
       {/* The specialist's own model, orphaned by a setting rather than by
-          the search. Devin, the auto-routers and the catalogue all disappear
+          the search. The auto-routers and the catalogue disappear
           when their setting is off - this is the one row from whichever of
           those it is on that does not. Anthropic's four never need it: they
           are never hidden. */}
@@ -801,9 +682,7 @@ export function ModelDialog({
         <section className="model-house" data-house="current">
           <h3>Current model</h3>
           <p className="field-note" data-house-note="current">
-            {isDevinModel(current)
-              ? "Devin is hidden by the setting, but what a specialist is already on always stays visible here."
-              : isAntigravityModel(current)
+            {isAntigravityModel(current)
               ? "Antigravity's model list could not be read, but what a specialist is already on always stays visible here."
               : "The OpenRouter catalogue is hidden by the setting, but what a specialist is already on always stays visible here."}
           </p>
@@ -831,7 +710,7 @@ export function ModelDialog({
           effect on Anthropic's four, so it used to sit where it read as
           applying to the section directly beneath it. It sits right before
           the catalogue it actually governs instead. Visible in both modes -
-          it governs Anthropic and Devin alike. */}
+          it is offered whichever house is open. */}
       <section className="model-house" data-house="thinking-effort">
         <h3>Thinking Effort</h3>
         <p className="field-note">{REASONING_EFFORT_NOTE}</p>

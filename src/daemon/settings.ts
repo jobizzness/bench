@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { retireSettings } from "./retired-models.js";
 import { settingsSchema, settingsInputSchema, NO_SETTINGS, type Settings } from "../shared/settings.js";
 
 export { houseRules, NO_SETTINGS, type Settings } from "../shared/settings.js";
@@ -10,7 +11,7 @@ const path = (home: string) => join(home, "settings.json");
  * has to open whatever is on disk. */
 export async function readSettings(home: string): Promise<Settings> {
   try {
-    return settingsSchema.parse(JSON.parse(await readFile(path(home), "utf8")));
+    return retireSettings(settingsSchema.parse(JSON.parse(await readFile(path(home), "utf8"))));
   } catch {
     return NO_SETTINGS;
   }

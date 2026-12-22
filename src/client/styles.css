@@ -2628,7 +2628,7 @@ button.badge-clear { font: inherit; letter-spacing: inherit; }
    needs" beats a list that quietly leaves out half the bench. */
 .model-option:disabled { opacity: 0.4; cursor: not-allowed; }
 
-/* The arrow keys and the mouse land on the same highlight here too - Devin's
+/* The arrow keys and the mouse land on the same highlight here too - house
    rows take arrows and Enter from the search box the same as the catalogue's,
    see `.model-row[data-active="true"]` below. */
 .model-option[data-active="true"]:not(:disabled) {

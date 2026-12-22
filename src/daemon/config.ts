@@ -25,13 +25,6 @@ export interface BenchConfig {
    */
   claudeBin?: string;
   /**
-   * The Devin binary to spawn for DevinSession. Set by tests (via a fake
-   * binary) or by `BENCH_DEVIN_BIN` in the environment (to point at the real
-   * CLI when it is not on PATH). When absent the daemon falls back to `devin`
-   * on PATH, which works if the binary is installed globally.
-   */
-  devinBin?: string;
-  /**
    * The Antigravity CLI binary to spawn for AntigravitySession. Set by tests (via
    * a fake binary) or by `BENCH_AGY_BIN` in the environment. Defaults to `agy`.
    */
@@ -67,7 +60,6 @@ export function loadConfig(): BenchConfig {
     installRoot: root,
     pluginDir: join(root, "plugin"),
     hookCommand: `node ${join(root, "dist", "daemon", "hooks", "bench-hook.js")}`,
-    devinBin: process.env.BENCH_DEVIN_BIN,
     agyBin: process.env.BENCH_AGY_BIN,
     headroomBin: process.env.BENCH_HEADROOM_BIN,
     headroomPort: Number(process.env.BENCH_HEADROOM_PORT ?? "8787"),

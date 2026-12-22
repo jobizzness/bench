@@ -11,7 +11,6 @@ import {
 import { bootstrapWorktree, BootstrapError } from "./bootstrap.js";
 import { ClaudeSession } from "./claude-session.js";
 import type { HeadroomProxy } from "./headroom.js";
-import { DevinSession } from "./devin-session.js";
 import { AntigravitySession } from "./antigravity-session.js";
 import { runtimeFor, type Session } from "./session.js";
 import { existsSync } from "node:fs";
@@ -34,7 +33,7 @@ import { houseRules, readSettings, writeSettings, NO_SETTINGS, type Settings } f
 import { credentialEnv, isOauthToken, isUsageLimitError, limitResetsAt, type LentKey, type ManagedKey } from "./anthropic-key.js";
 import { fullestPercent, type Usage, type UsageWindow } from "../shared/usage.js";
 import { catalogue, geminiContextWindow, isOpenRouterModel, settledCostOfTurn, type Listed } from "./gemini.js";
-import { antigravityModelOf, devinFamilyOf, isModelId, modelLabel } from "../shared/models.js";
+import { antigravityModelOf, isModelId, modelLabel } from "../shared/models.js";
 import { antigravityContextWindow, recoverAntigravityContext } from "./antigravity-models.js";
 import type { AttachmentRef, EditEvent, FileRef, MessageSender, RosterRow, SessionStatus, Spend, StoredAttachment } from "../shared/types.js";
 import { BENCH, DEVELOPER, promptHeader } from "../shared/sender.js";
@@ -92,9 +91,8 @@ interface Entry {
   isolated: boolean;
   /** Whether the CLI has a conversation to resume. See SessionRecord. */
   resumable: boolean;
-  /** The runtime's own session id, for runtimes that assign their own. Used
-   * by DevinSession to call `session/load` on revive rather than `session/new`
-   * with a fresh id. Undefined for Claude sessions. */
+  /** The runtime's own session id, for runtimes that assign their own
+   * (Antigravity's conversation id). Undefined for Claude sessions. */
   runtimeSessionId?: string;
   /** Turns already taken, read from disk when the roster is restored. */
   turnsTaken: number;
@@ -895,6 +893,10 @@ export class SessionRegistry extends EventEmitter implements SessionRegistryLike
   async restore(): Promise<void> {
     this.settings = await readSettings(this.config.home);
 
+    for (const m of await this.store.retireModels()) {
+      process.stderr.write(`bench: ${m.label} (${m.id}) was on ${m.was}, which Bench no longer runs - moved to ${m.now}, starting a fresh conversation.\n`);
+    }
+
     for (const rec of await this.store.all()) {
       const worktreeGone = !existsSync(rec.worktree);
       // Read once and used twice: what has already been answered, and whether
@@ -1083,8 +1085,8 @@ export class SessionRegistry extends EventEmitter implements SessionRegistryLike
     role: Role;
     port: number;
     resume?: boolean;
-    /** The ACP session id to resume, for runtimes that assign their own.
-     * Passed to DevinSession as `resumeSessionId`; ignored by ClaudeSession. */
+    /** The runtime's own session id to resume, for runtimes that assign
+     * their own. Ignored by ClaudeSession. */
     resumeSessionId?: string;
     clearCount?: number;
     startTurn?: number;
@@ -1095,24 +1097,7 @@ export class SessionRegistry extends EventEmitter implements SessionRegistryLike
     const reportsDir = entry.reportsDir;
 
     const runtime = runtimeFor(opts.model);
-    const session = runtime === "devin"
-      ? new DevinSession({
-          id,
-          worktree: opts.worktree,
-          reportsDir,
-          role: opts.role,
-          port: opts.port,
-          cockpitUrl: `http://127.0.0.1:${this.config.port}`,
-          devinBin: this.config.devinBin,
-          hookCommand: this.config.hookCommand,
-          model: devinFamilyOf(opts.model),
-          startTurn: opts.startTurn,
-          resumeSessionId: opts.resumeSessionId,
-          rules: () => houseRules(this.settings),
-          nudge: () => this.nudgeTextFor(id),
-          onSessionId: (sid) => this.store.rememberRuntimeSessionId(id, sid),
-        })
-      : runtime === "antigravity"
+    const session = runtime === "antigravity"
       ? new AntigravitySession({
           id,
           worktree: opts.worktree,
@@ -1714,8 +1699,8 @@ export class SessionRegistry extends EventEmitter implements SessionRegistryLike
       // resume one that does not prints "No conversation found with session
       // ID" and exits before the prompt is ever read.
       resume: entry.resumable,
-      // For runtimes that assign their own session id (Devin), pass it so
-      // `session/load` uses the exact same id the runtime knows about.
+      // For runtimes that assign their own session id (Antigravity), pass
+      // it so the runtime resumes the exact conversation it knows about.
       resumeSessionId: entry.resumable ? entry.runtimeSessionId : undefined,
       clearCount: entry.clearCount,
       // Pick up the numbering where it stopped, or this turn writes over
@@ -2054,7 +2039,7 @@ export class SessionRegistry extends EventEmitter implements SessionRegistryLike
    * the process is let go of - the next prompt revives it on the new model,
    * resuming the same transcript, which is the path a cold specialist already
    * takes every time the daemon restarts. That only holds within a runtime:
-   * crossing between `devin` and any Claude model leaves no transcript for
+   * crossing between Antigravity and any Claude model leaves no transcript for
    * the new one to resume, so the conversation is dropped instead (#113).
    *
    * Lazy rather than eager on purpose. Restarting here would spend a turn's
@@ -2073,7 +2058,7 @@ export class SessionRegistry extends EventEmitter implements SessionRegistryLike
     await this.viaFor(model);
 
     // A conversation belongs to the runtime that holds it. Crossing to a
-    // different one (devin <-> any Claude model) leaves nothing for the new
+    // different one (Antigravity <-> any Claude model) leaves nothing for the new
     // runtime to resume, and asking it to anyway is what crashes the tab
     // (#113) - so the in-memory claim is cleared right alongside the model,
     // not just the on-disk one `store.remodel` clears below.
