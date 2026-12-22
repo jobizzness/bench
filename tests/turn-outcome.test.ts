@@ -19,6 +19,15 @@ describe("resolveTurnOutcome", () => {
     expect(outcome.detail).toMatch(/waiting on you/i);
   });
 
+  it("says what the report is about when it knows", () => {
+    // The rail already says it is waiting, in colour.
+    const outcome = resolveTurnOutcome({
+      isError: false, subtype: "success", hasNewReport: true, reportTitle: "Merge the retry fix?",
+    });
+    expect(outcome.status).toBe("awaiting_decision");
+    expect(outcome.detail).toBe("Merge the retry fix?");
+  });
+
   it("does not claim a decision is waiting when there is nothing to read", () => {
     // The roster must never say "waiting on you" with no report behind it.
     const outcome = resolveTurnOutcome({ isError: false, subtype: "success", hasNewReport: false });

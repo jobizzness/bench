@@ -46,6 +46,7 @@ describe("what the service worker will answer", () => {
     expect(isShellPath("/s/abc")).toBe(true);
     expect(isShellPath("/s/abc/")).toBe(true);
     expect(isShellPath("/s/abc/extra")).toBe(false);
+    expect(isShellPath("/workstations")).toBe(true);
     expect(isShellPath("/style.css")).toBe(false);
   });
 });

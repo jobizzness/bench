@@ -1,5 +1,6 @@
 import { createContext, useContext, type ReactNode } from "react";
 import type { RosterRow } from "../../shared/types.js";
+import type { Workstation } from "../workstations.js";
 
 export interface BenchState {
   rows: RosterRow[];
@@ -20,6 +21,8 @@ export interface BenchState {
    * arrival, once, for a specialist genuinely appearing rather than the
    * roster being redrawn (#82). */
   newIds: ReadonlySet<string>;
+  /** Every computer running Bench on this account. */
+  workstations: Workstation[];
 }
 
 export interface BenchActions {
@@ -29,7 +32,7 @@ export interface BenchActions {
   closeSpecialist: (row: RosterRow) => void;
 }
 
-const StateContext = createContext<BenchState>({ rows: [], selectedId: null, live: null, justAnswered: new Set(), newIds: new Set() });
+const StateContext = createContext<BenchState>({ rows: [], selectedId: null, live: null, justAnswered: new Set(), newIds: new Set(), workstations: [] });
 const ActionsContext = createContext<BenchActions>({ select: () => {}, closeSpecialist: () => {} });
 
 /**

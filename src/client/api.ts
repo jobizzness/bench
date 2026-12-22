@@ -119,6 +119,15 @@ export function linkIsStale(): void {
   document.dispatchEvent(new Event(STALE_EVENT));
 }
 
+export interface FetchOpts {
+  local?: boolean;
+  /** Names the machine outright, for a caller that is asking about one the
+   * developer picked rather than the one their open specialist is on - a
+   * workstation's own card, and New's "Run on". `null` is this page's own
+   * daemon. */
+  machine?: MachineRef | null;
+}
+
 /**
  * Every request carries the cockpit token; a 401 means the link is stale.
  *
@@ -137,8 +146,8 @@ export function linkIsStale(): void {
  * `ModelDialog.tsx` about the machine a *session* would run on, which must
  * keep following `activeMachine`.
  */
-export async function authFetch(path: string, init?: RequestInit, opts?: { local?: boolean }): Promise<Response> {
-  const machine = opts?.local ? null : machineFor(path);
+export async function authFetch(path: string, init?: RequestInit, opts?: FetchOpts): Promise<Response> {
+  const machine = opts?.local ? null : opts?.machine !== undefined ? opts.machine : machineFor(path);
   if (machine !== null) {
     const body = typeof init?.body === "string" && init.body !== "" ? JSON.parse(init.body) : undefined;
     const result = await sendCommand(machine.uid, machine.machineId, init?.method ?? "GET", path, body);
@@ -167,7 +176,7 @@ export const artifactUrl = (sessionId: string, seq: number, file: string): strin
   apiUrl(`/r/${sessionId}/${seq}/${file}?token=${encodeURIComponent(token())}`
     + `&theme=${encodeURIComponent(currentTheme())}`);
 
-export const postJson = (path: string, body: unknown, opts?: { local?: boolean }): Promise<Response> =>
+export const postJson = (path: string, body: unknown, opts?: FetchOpts): Promise<Response> =>
   authFetch(path, {
     method: "POST",
     headers: { "content-type": "application/json" },

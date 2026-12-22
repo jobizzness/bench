@@ -42,6 +42,11 @@ subagents, web search. Bench supervises it; it does not replace it.
   unexplained refusal sent agents round it rather than stopping them. Ask for
   a dependency to be added rather than adding it, and if one appears in a
   diff you did not expect, that is why.
+- **It opens on what needs you.** *Now* lists every decision waiting, across
+  every project, with its options: press a number, press `Enter`, and the next
+  one opens. What is working, stopped or idle is underneath.
+- **Workstations.** Every computer running Bench on your account, whether it is
+  awake, and who is on it. Start a specialist on any of them from here.
 - **Decisions, not transcripts.** Reports render as pages with numbered options.
   Press `1`–`n`, `Enter`. The answer goes back into the live session.
 - **Intake.** A specialist can ask everything it needs at once, with its own

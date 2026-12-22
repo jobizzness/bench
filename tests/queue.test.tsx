@@ -99,7 +99,7 @@ describe("the queue", () => {
     await open();
     expect(ui.$("#queue-current-title")!.textContent).toBe("The composer");
 
-    await ui.click(ui.$$(".option")[0]);
+    await ui.click(ui.$$("#queue-options .option")[0]);
     await ui.click(ui.$("#queue-answer"));
 
     expect(answers()).toHaveLength(1);
@@ -162,14 +162,14 @@ describe("the queue", () => {
     await ui.click(ui.$("#open-queue"));
     await waitFor(() => ui.$("#queue-current"), "the queue");
 
-    await ui.click(ui.$$(".option")[0]);
+    await ui.click(ui.$$("#queue-options .option")[0]);
     await ui.click(ui.$("#queue-answer"));
 
     expect(ui.$("#queue-error")).not.toBeNull();
     expect(ui.$("#queue-error")!.textContent).toContain("Didn't send");
     // Still waiting, not sent, and the pick is still there to retry with.
     expect(items()).toHaveLength(1);
-    expect(ui.$$(".option")[0].getAttribute("aria-pressed")).toBe("true");
+    expect(ui.$$("#queue-options .option")[0].getAttribute("aria-pressed")).toBe("true");
   });
 
   it("says the same when the daemon answers with a status rather than dying", async () => {
@@ -198,7 +198,7 @@ describe("the queue", () => {
     await ui.click(ui.$("#open-queue"));
     await waitFor(() => ui.$("#queue-current"), "the queue");
 
-    await ui.click(ui.$$(".option")[0]);
+    await ui.click(ui.$$("#queue-options .option")[0]);
     await ui.click(ui.$("#queue-answer"));
     expect(ui.$("#queue-error")).not.toBeNull();
 
@@ -216,7 +216,7 @@ describe("read it, press one key", () => {
     await open();
     await ui.press("2");
 
-    expect(ui.$$(".option")[1].getAttribute("aria-pressed")).toBe("true");
+    expect(ui.$$("#queue-options .option")[1].getAttribute("aria-pressed")).toBe("true");
   });
 
   it("sends on Enter and lands on the next one", async () => {
@@ -241,6 +241,6 @@ describe("read it, press one key", () => {
     await ui.type(ui.$("#queue-text"), "2");
     await ui.pressIn(ui.$("#queue-text"), "2");
 
-    expect(ui.$$(".option")[1].getAttribute("aria-pressed")).toBe("false");
+    expect(ui.$$("#queue-options .option")[1].getAttribute("aria-pressed")).toBe("false");
   });
 });

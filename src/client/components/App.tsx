@@ -24,6 +24,11 @@ import { IntakeCard } from "./IntakeCard.js";
 import { IntakeSheet } from "./IntakeSheet.js";
 import { BrainMark } from "./BrainMark.js";
 import { Mark } from "./Mark.js";
+import { Nav, type View } from "./Nav.js";
+import { Now } from "./Now.js";
+import { PlusMark } from "./PlusMark.js";
+import { Workstations } from "./Workstations.js";
+import { useBump } from "./useBump.js";
 import { Offline } from "./Offline.js";
 import { ServerSetup } from "./ServerSetup.js";
 import { SignIn } from "./SignIn.js";
@@ -60,6 +65,7 @@ import { useSelection } from "./useSelection.js";
 import { threadSignature, useThread } from "./useThread.js";
 import { useHiddenProjects } from "../hidden.js";
 import { isWaiting } from "../waiting.js";
+import { shortName } from "../workstations.js";
 import { useVisualViewportHeight } from "./useVisualViewportHeight.js";
 import { refreshPush } from "../push.js";
 
@@ -70,7 +76,7 @@ import { refreshPush } from "../push.js";
  * to draw it.
  */
 export function App() {
-  const { selectedId, select: rawSelect } = useSelection();
+  const { selectedId, select: rawSelect, workstations: onWorkstations, openWorkstations } = useSelection();
   // Below the width breakpoint the composer has to survive a soft keyboard
   // that `100dvh` alone does not always account for - see the hook's own
   // comment and `#app` in styles.css.
@@ -84,7 +90,7 @@ export function App() {
   // second pane to give the room to.
   const rosterTucked = useRosterTucked();
   const tucked = rosterTucked.tucked && !rosterWidth.narrow;
-  const { rows, live, wakingMachines, degradedMachines, activeMachineName, newIds, pinnedKeyNotice, selfUpdate } =
+  const { rows, live, workstations, wakingMachines, degradedMachines, activeMachineName, newIds, pinnedKeyNotice, selfUpdate } =
     useRoster(selectedId);
   const self = useSelfUpdate(selfUpdate, rows);
   const row = rows.find((r) => r.id === selectedId) ?? null;
@@ -150,8 +156,14 @@ export function App() {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [artifact, setArtifactState] = useState<ArtifactRef | null>(null);
+  // Whose report it is, when it was opened from the home screen and nobody
+  // is on the stage to say so.
+  const [reportOf, setReportOf] = useState<string | null>(null);
   const readReports = useReadReports();
   const [creating, setCreating] = useState(false);
+  // Which machine New was asked for on - null is "you decide".
+  const [newOn, setNewOn] = useState<string | null>(null);
+  const openNew = (on: string | null = null) => { setNewOn(on); setCreating(true); };
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
@@ -183,8 +195,8 @@ export function App() {
   useDocumentTitle(rows, selectedId);
 
   const state = useMemo(
-    () => ({ rows, selectedId, live, justAnswered: landing.justAnswered, newIds }),
-    [rows, selectedId, live, landing.justAnswered, newIds],
+    () => ({ rows, selectedId, live, justAnswered: landing.justAnswered, newIds, workstations }),
+    [rows, selectedId, live, landing.justAnswered, newIds, workstations],
   );
   const actions = useMemo(() => ({ select, closeSpecialist }), [select, closeSpecialist]);
 
@@ -192,11 +204,16 @@ export function App() {
   // panel that lives on screen.
   const github = useGithub(selectedId, githubOpen);
 
+  // What fills the stage. The home screen is a desktop one: on a phone,
+  // nothing selected is the roster, which has the queue at the top of it.
+  const view: View = selectedId !== null ? "specialist" : onWorkstations ? "workstations" : "now";
+  const home = view === "now" && !rosterWidth.narrow;
+
   // Every decision waiting on the developer, across every project. Fetched
-  // only while the queue is open: it is a place you go, not a panel that
-  // lives on screen.
-  const queue = useQueue(rows, queueOpen);
+  // only while something is showing them: the queue, or the home screen.
+  const queue = useQueue(rows, queueOpen || home);
   const waiting = rows.filter(isWaiting).length;
+  const bump = useBump(landing.waitingCount, rows.length > 0);
 
   // Fetched once here and given to both the checklist and the working strip,
   // which draws a bar from it - two pollers on one file would drift.
@@ -256,7 +273,8 @@ export function App() {
   // holds while the sheet is actually the thing showing. An intake or a
   // hand-off has already turned that sheet off above; the stage is what is
   // left to show for either, the same way it always was.
-  const effectivePane = landing.pane === "roster" && selectedId !== null && (intake || heldForDispatch)
+  const effectivePane = view === "workstations"
+    || (landing.pane === "roster" && selectedId !== null && (intake || heldForDispatch))
     ? "stage"
     : landing.pane;
 
@@ -283,6 +301,7 @@ export function App() {
   const closeArtifact = () => {
     const closing = artifact;
     setArtifactState(null);
+    setReportOf(null);
     // Read the report, closed it: the intake it came with is next.
     if (closing && intake && closing.file === "report.html" && closing.seq === latestSeq) setSheetOpen(true);
   };
@@ -478,7 +497,7 @@ export function App() {
           "stage" are the only two values it ever takes (see
           `usePhoneLanding.ts`) - a decision sheet floats over whichever one
           is showing rather than being a third (#90). */}
-      <main id="app" data-pane={effectivePane} data-roster={tucked ? "tucked" : undefined}>
+      <main id="app" data-pane={effectivePane} data-view={view} data-roster={tucked ? "tucked" : undefined}>
         {/* All that is left of the roster while it is tucked away: the mark,
             at the edge. Hovering it slides the roster in over the stage (a
             sibling rule in styles.css, so it has to come before #roster);
@@ -496,7 +515,9 @@ export function App() {
         )}
         <aside id="roster">
           <header>
-            <h1><Mark /><span>Bench</span></h1>
+            {/* Keyed on the count going up: the standing figure hops when
+                somebody new wants you, and only then. */}
+            <h1><span key={bump} className="mark-hop" data-bumped={bump > 0}><Mark /></span><span>Bench</span></h1>
             <div className="header-actions">
               {/* Only when there is something in it. A queue that says zero
                   is a button that has to be read before it can be ignored. */}
@@ -512,7 +533,7 @@ export function App() {
                   <span id="queue-badge">{waiting}</span>
                 </button>
               )}
-              <button id="new-session" type="button" onClick={() => setCreating(true)}>New</button>
+              <button id="new-session" type="button" onClick={() => openNew()}><PlusMark />New</button>
               {!rosterWidth.narrow && (
                 <button
                   id="roster-toggle"
@@ -530,6 +551,15 @@ export function App() {
               </button>
             </div>
           </header>
+          <Nav
+            view={view}
+            waiting={landing.waitingCount}
+            bump={bump}
+            awake={workstations.filter((station) => station.state !== "asleep").length}
+            onNow={() => select(null)}
+            onWorkstations={openWorkstations}
+          />
+
           {/* `data-settled` plays a one-shot settle (#93) the instant
               `advance` finds nothing left waiting - never on mount, since
               `justCleared` only ever flips true from inside that crossing.
@@ -543,7 +573,7 @@ export function App() {
               that looks the same as nothing being broadcast there. */}
           {wakingMachines.length > 0 && (
             <p id="waking-machines" className="field-note">
-              Waking {wakingMachines.map((m) => m.name).join(", ")}…
+              Waking {wakingMachines.map((m) => shortName(m.name)).join(", ")}…
             </p>
           )}
 
@@ -553,7 +583,7 @@ export function App() {
               design. */}
           {degradedMachines.length > 0 && (
             <p id="degraded-machines" className="field-note">
-              {degradedMachines.map((m) => m.name).join(", ")} {degradedMachines.length === 1 ? "is" : "are"}{" "}
+              {degradedMachines.map((m) => shortName(m.name)).join(", ")} {degradedMachines.length === 1 ? "is" : "are"}{" "}
               near today's Firestore limit and updating more slowly.
             </p>
           )}
@@ -607,6 +637,28 @@ export function App() {
         )}
 
         <section id="stage">
+          {view === "workstations" && (
+            <Workstations
+              onNewOn={openNew}
+              signedIn={firebaseUser.loading || firebaseUser.user !== null}
+              onSignIn={() => setProfileOpen(true)}
+              onBack={() => select(null)}
+            />
+          )}
+          {home && (
+            <Now
+              items={queue}
+              onNew={() => openNew()}
+              onAnswered={landing.markAnswered}
+              onReport={({ row: from, decision: about }) => {
+                if (from.latestReportSeq === null) return;
+                readReports.markRead(from.id, from.latestReportSeq);
+                setReportOf(from.id);
+                setArtifactState({ label: "report", title: about?.title ?? from.label, seq: from.latestReportSeq, file: "report.html" });
+              }}
+            />
+          )}
+          {view === "specialist" && (<>
           <StageHead onGithub={() => setGithubOpen(true)} self={self} />
           {/* Where it has got to comes before what was said about it: the
               checklist is the answer to the question you opened this for. */}
@@ -676,6 +728,7 @@ export function App() {
               burstLevel={burst.level}
             />
           </footer>
+          </>)}
         </section>
       </main>
 
@@ -697,7 +750,7 @@ export function App() {
 
       <ArtifactDialog
         open={artifact}
-        sessionId={selectedId}
+        sessionId={reportOf ?? selectedId}
         onClose={closeArtifact}
         onReviewing={select}
       />
@@ -724,13 +777,15 @@ export function App() {
         onClose={() => setGithubOpen(false)}
       />
       <Queue
-        items={queue}
+        // The home screen reads the same list; a shut dialog should hold none.
+        items={queueOpen ? queue : []}
         open={queueOpen}
         onClose={() => setQueueOpen(false)}
         onOpenSpecialist={select}
       />
       <NewSessionDialog
         open={creating}
+        on={newOn}
         onClose={() => setCreating(false)}
         onNeedKey={() => { setCreating(false); setSettingsOpen(true); }}
       />

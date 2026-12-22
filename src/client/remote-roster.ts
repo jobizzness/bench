@@ -1,5 +1,5 @@
 import {
-  collection, doc, onSnapshot, type Firestore, type Unsubscribe,
+  collection, deleteDoc, doc, getDocs, onSnapshot, type Firestore, type Unsubscribe,
 } from "firebase/firestore";
 import { decode } from "../shared/remote-codec.js";
 import type { RosterRow } from "../shared/types.js";
@@ -13,6 +13,10 @@ export interface RemoteMachine {
   id: string;
   name: string;
   lastSeen: number;
+  /** What its daemon says it runs on, and which Bench it is. Empty on a
+   * document that predates either. */
+  platform: string;
+  version: string;
 }
 
 /**
@@ -29,6 +33,8 @@ export function watchMachines(
       id: d.id,
       name: String(d.data().name ?? d.id),
       lastSeen: Number(d.data().lastSeen ?? 0),
+      platform: String(d.data().platform ?? ""),
+      version: String(d.data().version ?? ""),
     })));
   });
 }
@@ -129,4 +135,23 @@ export function watchSessionMirror(
     if (!snapshot.exists()) { onChange(null); return; }
     onChange(decode<SessionMirror>(String(snapshot.data().payload ?? "null")));
   });
+}
+
+/**
+ * Takes a machine off the account's list, with what it left behind.
+ *
+ * Firestore does not cascade a delete, and a `mirror/roster` that outlives
+ * its machine is what drew every specialist twice in #213 - so the children
+ * go first and the machine's own document last, or a delete that fails half
+ * way leaves something nobody can see any more to finish removing. A daemon
+ * that is running again writes its document back on its next heartbeat, so
+ * this forgets a machine rather than banning it.
+ */
+export async function forgetMachine(db: Firestore, uid: string, machineId: string): Promise<void> {
+  const base = `users/${uid}/machines/${machineId}`;
+  for (const name of ["mirror", "presence", "commands", "results", "notify"]) {
+    const found = await getDocs(collection(db, `${base}/${name}`));
+    await Promise.all(found.docs.map((d) => deleteDoc(d.ref)));
+  }
+  await deleteDoc(doc(db, base));
 }

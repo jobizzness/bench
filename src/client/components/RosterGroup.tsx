@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { RosterRow } from "../../shared/types.js";
-import { wantsAttention } from "../waiting.js";
+import { waitingKey, wantsAttention } from "../waiting.js";
+import { useBenchState } from "./context.js";
 import { projectName } from "../format.js";
 import { TargetEditor } from "./TargetEditor.js";
 import { inOrder, rememberOrder, savedOrder } from "../order.js";
@@ -63,8 +64,10 @@ export function RosterGroup({ project, rows, selectedId, open, onFold }: {
   });
 
   // Everyone who wants you, nested or not - the count in the summary is a
-  // promise about the whole group, not just its top level.
-  const waiting = rows.filter(wantsAttention).length;
+  // promise about the whole group, not just its top level. One you have just
+  // answered is not waiting on you, whatever the roster has yet to say.
+  const { justAnswered } = useBenchState();
+  const waiting = rows.filter((row) => wantsAttention(row) && !justAnswered.has(waitingKey(row))).length;
 
   return (
     <details

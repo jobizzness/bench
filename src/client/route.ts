@@ -13,6 +13,13 @@ export function sessionFromPath(pathname: string): string | null {
   return match ? match[1] : null;
 }
 
+/** The one cockpit page that is not a specialist. */
+export const WORKSTATIONS_PATH = "/workstations";
+
+export function isWorkstationsPath(pathname: string): boolean {
+  return pathname === WORKSTATIONS_PATH || pathname === `${WORKSTATIONS_PATH}/`;
+}
+
 /** The token lives in the query string and has to survive navigation. */
 export function pathForSession(id: string | null, search: string): string {
   return `${id === null ? "/" : `/s/${id}`}${search}`;

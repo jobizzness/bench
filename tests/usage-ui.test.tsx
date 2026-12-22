@@ -28,6 +28,9 @@ afterEach(() => { ui?.unmount(); });
 
 async function boot(over: Partial<Fixtures> = {}): Promise<void> {
   ui = await bootCockpit({ rows: [row()], ...over });
+  // The glance lives in the composer, and there is only one of those with a
+  // specialist on the stage.
+  await ui.open("auth");
 }
 
 async function opened(over: Partial<Fixtures> = {}): Promise<void> {

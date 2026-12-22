@@ -2,6 +2,7 @@ import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import type { RosterRow } from "../../shared/types.js";
 import { useBenchActions, useBenchState } from "./context.js";
 import { primaryWaiting, waitingKey, wantsAttention } from "../waiting.js";
+import { machinesDiffer, shortName } from "../workstations.js";
 import { Meta } from "./Meta.js";
 import { GripMark } from "./GripMark.js";
 import { useArrival } from "./useArrival.js";
@@ -81,14 +82,15 @@ export function Row({ row, selected, held = false, onTake, onNudge, nested = fal
           {/* Only ever set on a row from another machine's mirror - see
               "The merged roster" in the design. Absent means "here", so a
               roster with nothing broadcast from elsewhere looks exactly like
-              it always has. */}
-          {row.machine && (
+              it always has. Not drawn either when every row would say the same
+              machine, unless that machine has gone quiet. */}
+          {row.machine && (row.machine.asleep || machinesDiffer(rows)) && (
             <span
               className="badge badge-machine"
               data-asleep={row.machine.asleep}
               title={row.machine.asleep ? `${row.machine.name} — asleep, showing its last-known state` : row.machine.name}
             >
-              {row.machine.name}
+              {shortName(row.machine.name)}
             </span>
           )}
         </div>

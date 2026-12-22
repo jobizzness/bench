@@ -1481,6 +1481,7 @@ export class SessionRegistry extends EventEmitter implements SessionRegistryLike
         isError: result?.is_error === true,
         subtype: result?.subtype ?? "unknown",
         hasNewReport,
+        reportTitle: reportTitle === null ? null : clip(reportTitle, 120),
       });
       this.update(id, outcome.status, outcome.detail);
 
