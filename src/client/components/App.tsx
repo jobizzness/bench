@@ -648,6 +648,7 @@ export function App() {
           {home && (
             <Now
               items={queue}
+              isRead={(r) => r.latestReportSeq === null || readReports.isRead(r.id, r.latestReportSeq)}
               onNew={() => openNew()}
               onAnswered={landing.markAnswered}
               onReport={({ row: from, decision: about }) => {

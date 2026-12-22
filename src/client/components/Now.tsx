@@ -20,9 +20,10 @@ const BUSY = new Set(["working", "provisioning"]);
  * This is grouped by what you would do about them, which is the other
  * question, and the one you arrive with.
  */
-export function Now({ items, onReport, onAnswered, onNew }: {
+export function Now({ items, isRead, onReport, onAnswered, onNew }: {
   /** Waiting reports with their decisions, as far as they have arrived. */
   items: Waiting[];
+  isRead: (row: RosterRow) => boolean;
   onReport: (item: Waiting) => void;
   onAnswered: (row: RosterRow) => void;
   onNew: () => void;
@@ -78,7 +79,7 @@ export function Now({ items, onReport, onAnswered, onNew }: {
         <p className="page-note">
           {wants.length === 0
             ? "The next question will open here."
-            : <><kbd>1</kbd> to <kbd>9</kbd> picks an answer, <kbd>↵</kbd> sends it.</>}
+            : <><kbd>↵</kbd> opens the report, then a number picks an answer and <kbd>↵</kbd> sends it.</>}
         </p>
 
         {wants.length > 0 && (
@@ -92,6 +93,7 @@ export function Now({ items, onReport, onAnswered, onNew }: {
                     key={waitingKey(row)}
                     item={item}
                     open={row.id === openId}
+                    read={isRead(row)}
                     onOpen={() => setPicked(row.id)}
                     onReport={() => onReport(item)}
                     onSpecialist={() => select(row.id)}

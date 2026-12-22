@@ -4746,6 +4746,8 @@ button.badge-clear { font: inherit; letter-spacing: inherit; }
 .ask .option { max-width: none; }
 .ask .option .hint { color: var(--muted); }
 .ask-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+/* The report has been read: the answers arrive where its button was. */
+.ask-answers { animation: page-in var(--duration-enter) var(--ease-enter); }
 .options + .ask-foot, .ask-error + .ask-foot { margin-top: 14px; }
 .ask-error { margin: 14px 0 0; color: var(--broken); font-size: 13px; }
 .ask-text {
@@ -4929,7 +4931,7 @@ button.badge-clear { font: inherit; letter-spacing: inherit; }
 @media (prefers-reduced-motion: reduce) {
   .nav-glider, .plus-mark, .gear, .pane-mark path, .back-mark, .ask, .ask-fold { transition: none; }
   #nav svg *, .nav-count, .mark-live, .tick-mark path, .working-mark rect, .page, .page-title,
-  .ask, .station, .station-dot, .station-dot::after, .station-row-dot { animation: none !important; }
+  .ask, .ask-answers, .station, .station-dot, .station-dot::after, .station-row-dot { animation: none !important; }
 }
 
 @media (max-width: 720px) {

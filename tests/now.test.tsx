@@ -65,6 +65,22 @@ describe("where Bench opens", () => {
     expect(ui.$('.now-group[data-tone="busy"]')!.textContent).toContain("retry");
   });
 
+  it("offers the report before the answers, and the answers once it is open", async () => {
+    await boot({ unreadReports: true });
+    expect(cards()[0].querySelector(".option")).toBeNull();
+    await ui.press("1");
+    expect(answers()).toHaveLength(0);
+
+    await ui.press("Enter");
+    expect(ui.$<HTMLDialogElement>("#artifact-dialog")!.hasAttribute("open")).toBe(true);
+    expect(cards()[0].querySelectorAll(".option")).toHaveLength(2);
+
+    await ui.click(ui.$("#artifact-close"));
+    await ui.press("1");
+    await ui.press("Enter");
+    expect(answers()[0].body.optionId).toBe("ship");
+  });
+
   it("keeps the open card open when somebody new lands above it", async () => {
     // Otherwise the number you were about to press answers someone else.
     await boot({ rows: [wants("b", "payouts")] });

@@ -23,9 +23,13 @@ const stillness = (): boolean =>
  * Its body stays in the page while it is shut - it is what the fold animates
  * - and `inert` keeps it out of the tab order until then.
  */
-export function Ask({ item, open, onOpen, onReport, onSpecialist, onAnswered }: {
+export function Ask({ item, open, read, onOpen, onReport, onSpecialist, onAnswered }: {
   item: Waiting;
   open: boolean;
+  /** Whether its report has been opened. Until it has, the card offers that
+   * rather than the answers - the same rule the composer keeps (#195), and
+   * this is the easier place to break it. */
+  read: boolean;
   onOpen: () => void;
   /** Read the report without leaving the page. */
   onReport: () => void;
@@ -43,7 +47,7 @@ export function Ask({ item, open, onOpen, onReport, onSpecialist, onAnswered }: 
   // list: a held hand-off, a questionnaire, and a report that did not parse.
   const held = row.status === "awaiting_dispatch";
   const elsewhere = held || decision === null || isIntake(decision);
-  const options = elsewhere ? [] : answersFor(decision);
+  const options = elsewhere || !read ? [] : answersFor(decision);
   const ready = choice !== null || text.trim() !== "";
 
   const send = async () => {
@@ -64,7 +68,7 @@ export function Ask({ item, open, onOpen, onReport, onSpecialist, onAnswered }: 
     setTimeout(onAnswered, LEAVE_MS);
   };
 
-  useDecisionList({ active: open && !elsewhere && state === "idle", options, onChoose: setChoice, onSend: () => void send() });
+  useDecisionList({ active: open && !elsewhere && state === "idle", options, onChoose: setChoice, onSend: () => (read ? void send() : onReport()) });
 
   const title = held
     ? "A message is held for you to dispatch"
@@ -89,8 +93,14 @@ export function Ask({ item, open, onOpen, onReport, onSpecialist, onAnswered }: 
                 </button>
               </div>
             )
+            : !read
+              ? (
+              <div className="ask-foot">
+                <button type="button" className="ask-send" onClick={onReport}>Read the report</button>
+              </div>
+            )
             : (
-              <>
+              <div className="ask-answers">
                 <DecisionOptions
                   id={`ask-options-${row.id}`} decision={decision} choice={choice}
                   onChoose={(id) => setChoice(choice === id ? null : id)}
@@ -111,9 +121,9 @@ export function Ask({ item, open, onOpen, onReport, onSpecialist, onAnswered }: 
                   <button type="button" className="ask-send" disabled={!ready || state !== "idle"} onClick={() => void send()}>
                     {state === "sending" ? "Sending" : "Answer"}
                   </button>
-                  <button type="button" className="ask-report" onClick={onReport}>Read the report</button>
+                  <button type="button" className="ask-report" onClick={onReport}>Read it again</button>
                 </div>
-              </>
+              </div>
             )}
         </div>
       </div>
