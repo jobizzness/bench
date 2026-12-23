@@ -264,7 +264,7 @@ class FakeListener implements RemoteListener {
   refreshAuth() { this.authChecks++; }
 }
 
-function bridgeHarness() {
+function bridgeHarness(opts: { broadcast?: boolean; serveWithoutBroadcast?: boolean } = {}) {
   const backend = fakeFirestore();
   const requests: string[] = [];
   const fetchImpl = (async (url: string, init?: RequestInit) => {
@@ -276,10 +276,11 @@ function bridgeHarness() {
   let listener: FakeListener | null = null;
   const timers: Array<() => void> = [];
   const localCalls: string[] = [];
-  const rows = [{ id: "s1", broadcast: true } as unknown as RosterRow];
+  const rows = opts.broadcast === false ? [] : [{ id: "s1", broadcast: true } as unknown as RosterRow];
   const bridge = new RemoteBridge({
     client, uid: "u", machineId: "m",
     listBroadcast: () => rows,
+    ...(opts.serveWithoutBroadcast === undefined ? {} : { serveWithoutBroadcast: () => opts.serveWithoutBroadcast! }),
     callLocal: async (method, path) => {
       localCalls.push(`${method} ${path}`);
       return { status: 200, contentType: "application/json", text: "{}" };
@@ -303,6 +304,19 @@ function bridgeHarness() {
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe("RemoteBridge with a push listener", () => {
+  it("answers a command with nothing broadcast only when it has something to serve (#215)", async () => {
+    for (const serve of [false, true]) {
+      const h = bridgeHarness({ broadcast: false, serveWithoutBroadcast: serve });
+      await h.supervise();
+      expect(h.listener()?.started ?? false).toBe(serve);
+      if (!serve) continue;
+      h.listener().commands = [{ id: "c1", data: { method: "POST", path: "/api/power/workstation/start", body: "", at: 1 } }];
+      h.listener().onChange("commands");
+      await flush(); await flush();
+      expect(h.localCalls).toEqual(["POST /api/power/workstation/start"]);
+    }
+  });
+
   it("runs a pushed command straight away, before any viewer has been seen", async () => {
     const h = bridgeHarness();
     await h.supervise();

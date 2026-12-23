@@ -17,6 +17,9 @@ export interface RemoteMachine {
    * document that predates either. */
   platform: string;
   version: string;
+  /** The OS hostname, which `matchHostname` in a power entry names. Empty on
+   * a document that predates #213. */
+  host: string;
 }
 
 /**
@@ -35,6 +38,7 @@ export function watchMachines(
       lastSeen: Number(d.data().lastSeen ?? 0),
       platform: String(d.data().platform ?? ""),
       version: String(d.data().version ?? ""),
+      host: String(d.data().host ?? ""),
     })));
   });
 }
@@ -149,7 +153,7 @@ export function watchSessionMirror(
  */
 export async function forgetMachine(db: Firestore, uid: string, machineId: string): Promise<void> {
   const base = `users/${uid}/machines/${machineId}`;
-  for (const name of ["mirror", "presence", "commands", "results", "notify"]) {
+  for (const name of ["mirror", "presence", "commands", "results", "notify", "power"]) {
     const found = await getDocs(collection(db, `${base}/${name}`));
     await Promise.all(found.docs.map((d) => deleteDoc(d.ref)));
   }

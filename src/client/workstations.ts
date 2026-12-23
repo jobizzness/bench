@@ -39,6 +39,9 @@ export interface Workstation {
   slow: boolean;
   /** How a request reaches it: null is directly. */
   ref: MachineRef | null;
+  /** The OS hostname when its document has one - what a power entry's
+   * `matchHostname` is compared with. */
+  host?: string;
 }
 
 /**

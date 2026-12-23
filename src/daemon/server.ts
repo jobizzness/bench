@@ -33,6 +33,7 @@ import { labelIsUsable } from "../shared/slug.js";
 import { DEFAULT_MODEL, isProxied } from "../shared/models.js";
 import { antigravityModels } from "./antigravity-models.js";
 import { cockpitOrigins, isLoopback } from "./urls.js";
+import type { PowerHub } from "./power.js";
 import type { RemoteControllerLike } from "./remote/controller.js";
 import { REMOTE_OFF as REMOTE_OFF_STATE } from "../shared/remote.js";
 import type { EditEvent, FileRef, IntakeAnswer, MessageSender, RosterRow, StoredAttachment } from "../shared/types.js";
@@ -362,6 +363,10 @@ export function createServer(opts: {
    * on. Absent is exactly what a daemon with no `~/.bench/firebase.json`
    * looks like - which is most daemons, and every one of them today. */
   remote?: RemoteControllerLike;
+  /** The power targets this daemon controls, from `~/.bench/power.json`.
+   * Absent is a daemon with none, which answers `[]` and refuses every
+   * action. */
+  power?: PowerHub;
   /** The daemon's handle on the compression proxy, for the status line the
    * settings dialog shows. Absent in tests, which report it as not there. */
   headroom?: HeadroomProxy;
@@ -524,6 +529,26 @@ export function createServer(opts: {
      * only says who the daemon is, never moves a command or a byte of a
      * thread. See docs/superpowers/specs/2026-08-31-bench-over-firestore-design.md.
      */
+    /**
+     * Power controls (#215). A request names a target and an action and
+     * nothing else: the body is never read, so there is no field a caller
+     * could put a command in. Actions answer 202 at once and run on; the
+     * cockpit reads progress from the GET, which can take fifteen minutes.
+     */
+    if (path === "/api/power" && req.method === "GET") {
+      json(res, 200, { targets: opts.power?.list() ?? [] });
+      return;
+    }
+    const powerMatch = /^\/api\/power\/([^/]+)\/([^/]+)$/.exec(path);
+    if (powerMatch && req.method === "POST") {
+      const [, target, action] = powerMatch.map(decodeURIComponent);
+      const source = req.headers["x-bench-relay"] === "remote" ? "remote" : "local";
+      const outcome = opts.power?.request(target, action, source)
+        ?? { status: 404 as const, error: "no such power target" };
+      json(res, outcome.status, "error" in outcome ? { error: outcome.error } : { targets: outcome.targets });
+      return;
+    }
+
     if (path === "/api/remote" && req.method === "GET") {
       json(res, 200, remote.state());
       return;
