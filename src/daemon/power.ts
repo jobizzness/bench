@@ -110,6 +110,12 @@ export class PowerHub {
     await this.live.get(name)?.done;
   }
 
+  /** Run `status` once for every target - at daemon start, so a card opens
+   * on a real state rather than Unknown (#227). */
+  checkAll(source = "startup"): void {
+    for (const name of this.live.keys()) this.request(name, "status", source);
+  }
+
   request(name: string, action: string, source: string): PowerOutcome {
     const target = this.live.get(name);
     const e = this.opts.entries[name];

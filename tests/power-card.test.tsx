@@ -27,7 +27,8 @@ describe("which buttons a state gets", () => {
     expect(powerControls(target({ state: "running" }))).toMatchObject({ start: false, stop: true, check: true });
     expect(powerControls(target({ state: "starting" }))).toMatchObject({ start: false, stop: false });
     expect(powerControls(target({ state: "stopping" }))).toMatchObject({ start: false, stop: false });
-    expect(powerControls(target({ state: "unknown" }))).toMatchObject({ start: false, stop: false, check: true });
+    // Unknown offers both, so an unparsed status cannot lock you out (#227).
+    expect(powerControls(target({ state: "unknown" }))).toMatchObject({ start: true, stop: true, check: true });
   });
 
   it("offers nothing while an action runs, or when the controller is offline", () => {
