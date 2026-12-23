@@ -1,4 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { cliModel } from "../shared/models.js";
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -337,10 +338,10 @@ export class ClaudeSession extends EventEmitter implements Session {
         ? ["--resume", versionedSessionId(this.opts.id, this.opts.clearCount)]
         : ["--session-id", versionedSessionId(this.opts.id, this.opts.clearCount)]),
       "--name", this.opts.label,
-      // Verbatim, whichever kind it is. An Anthropic alias the CLI resolves
-      // itself; an OpenRouter id it does not recognise and passes straight
-      // through to the endpoint, which is exactly what is wanted.
-      "--model", this.opts.model,
+      // A pinned alias goes as its exact model (#224); anything else
+      // verbatim - an unpinned alias the CLI resolves itself, an OpenRouter
+      // id it passes straight through to the endpoint.
+      "--model", cliModel(this.opts.model),
       "--permission-mode", "acceptEdits",
       // Who this agent is, said once rather than on every turn.
       //

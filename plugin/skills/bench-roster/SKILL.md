@@ -77,12 +77,12 @@ on your own judgement is spending their money. A specialist you open with no
 
 | `--as`        | Model                                    | Why                                              |
 |---------------|-------------------------------------------|---------------------------------------------------|
-| `specialist`  | Opus                                       | Owns the whole job, planning included.             |
-| `planner`     | Opus                                       | Deciding what to build is the one place to spend the most. |
-| `implementer` | Sonnet                                     | Flagship coding model, precise on the turn that must compile. |
-| `reviewer`    | Gemini 2.5 Flash (Haiku with no OpenRouter key) | Reads a diff, not a conversation - huge context, near-zero cost. |
-| `researcher`  | Gemini 2.5 Flash (Haiku with no OpenRouter key) | Reads a great deal and judges little.              |
-| `assessor`    | Gemini 3.1 Pro (Opus with no OpenRouter key) | A flagship from a different house, on the end-to-end view. |
+| `specialist`  | Opus 5.6                                   | Owns the whole job, planning included.             |
+| `planner`     | Opus 5.6                                   | Deciding what to build is the one place to spend the most. |
+| `implementer` | Sonnet 5.6                                 | Flagship coding model, precise on the turn that must compile. |
+| `reviewer`    | Sonnet 5.6                                 | Reviewing a diff is reading code - the coding model, not the flagship. |
+| `researcher`  | Sonnet 5.6                                 | Reads a great deal and judges little.              |
+| `assessor`    | Opus 5.6                                   | The end-to-end view is judgement, so the flagship. |
 
 If a developer asks whether tabs are running on a given model, this table
 and `bench ls`'s model column are how you answer it - not a guess.

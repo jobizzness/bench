@@ -44,6 +44,8 @@ const MINE = {
 /** Sonnet and Kimi K3 at their real prices, which is the comparison this
  * whole feature exists to make. */
 const SONNET = model("anthropic/claude-sonnet-5", { fresh: 2, cacheWrite: 2.5, cacheRead: 0.2, out: 10 });
+/** What the `sonnet` alias is priced as, since it is pinned to 5.6 (#224). */
+const SONNET_PINNED = model("anthropic/claude-sonnet-5-6", { fresh: 2, cacheWrite: 2.5, cacheRead: 0.2, out: 10 });
 const KIMI = model("moonshotai/kimi-k3", { fresh: 3, cacheRead: 0.3, out: 15 }, 1_048_576);
 const CHEAP = model("moonshotai/kimi-k2.5", { fresh: 0.6, cacheRead: 0.1, out: 3 }, 262_144);
 
@@ -158,7 +160,7 @@ describe("comparing it to what you are on", () => {
       entries: [entry()],
       routerKey: { present: true, hint: "…4f2a" },
       settings: { showOpenRouter: true, codingStyle: "", workflowRules: "" },
-      models: [SONNET, KIMI],
+      models: [SONNET_PINNED, KIMI],
       turnShape: MINE,
     });
 
@@ -279,7 +281,7 @@ describe("what a specialist has run up", () => {
   it("leaves the model on the row until there is money to show instead", async () => {
     ui = await bootCockpit({ rows: [row({ model: "opus" })], entries: [entry()] });
 
-    expect(ui.$(".row .badge-model")!.textContent).toBe("Opus 5");
+    expect(ui.$(".row .badge-model")!.textContent).toBe("Opus 5.6");
   });
 
   it("says nothing at all before a specialist has finished a turn", async () => {

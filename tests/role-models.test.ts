@@ -38,13 +38,20 @@ describe("the table itself", () => {
 
 describe("choosing the model for a role", () => {
   it("is the built-in answer when nobody has said otherwise", () => {
-    expect(modelForRole("researcher", { viaRouter: true }))
-      .toBe("google/gemini-2.5-flash");
+    expect(modelForRole("researcher", { viaRouter: true })).toBe("sonnet");
   });
 
-  it("puts Sonnet on the implementer and Gemini on the reviewer", () => {
-    expect(modelForRole("implementer", { viaRouter: true })).toBe("sonnet");
-    expect(modelForRole("reviewer", { viaRouter: true })).toBe("google/gemini-2.5-flash");
+  it("puts Sonnet on code work and Opus on judgement (#224)", () => {
+    for (const role of ["implementer", "reviewer", "researcher"] as const) {
+      expect(modelForRole(role, { viaRouter: true }), role).toBe("sonnet");
+    }
+    for (const role of ["specialist", "planner", "assessor"] as const) {
+      expect(modelForRole(role, { viaRouter: true }), role).toBe("opus");
+    }
+  });
+
+  it("needs no OpenRouter key for any built-in default", () => {
+    for (const role of ROLES) expect(isProxied(ROLE_MODELS[role]!.preferred), role).toBe(false);
   });
 
   it("is the developer's own answer when they have given one", () => {
@@ -54,8 +61,8 @@ describe("choosing the model for a role", () => {
   it("falls back to something direct when there is no key to reach the other", () => {
     // The alternative is running Opus at twenty times the price because a one
     // cent model was unreachable, and saying nothing about it.
-    expect(modelForRole("reviewer", { viaRouter: false })).toBe("haiku");
-    expect(modelForRole("implementer", { viaRouter: false })).toBe("sonnet");
+    expect(modelForRole("reviewer", { chosen: "google/gemini-2.5-flash", viaRouter: false })).toBe("sonnet");
+    expect(modelForRole("assessor", { chosen: "google/gemini-3.1-pro-preview", viaRouter: false })).toBe("opus");
   });
 
   it("never defaults a role to the router that picks for itself", () => {
@@ -67,13 +74,14 @@ describe("choosing the model for a role", () => {
   });
 
   it("says when that has happened, so the fallback is never silent", () => {
-    expect(fellBack("reviewer", { viaRouter: false })).toBe(true);
-    expect(fellBack("reviewer", { viaRouter: true })).toBe(false);
+    expect(fellBack("reviewer", { chosen: "google/gemini-2.5-flash", viaRouter: false })).toBe(true);
+    expect(fellBack("reviewer", { chosen: "google/gemini-2.5-flash", viaRouter: true })).toBe(false);
+    expect(fellBack("reviewer", { viaRouter: false })).toBe(false);
     expect(fellBack("planner", { viaRouter: false })).toBe(false);
   });
 
   it("falls back from the developer's own choice too, not only from ours", () => {
-    expect(modelForRole("researcher", { chosen: "x-ai/grok-5", viaRouter: false })).toBe("haiku");
+    expect(modelForRole("researcher", { chosen: "x-ai/grok-5", viaRouter: false })).toBe("sonnet");
     expect(fellBack("researcher", { chosen: "x-ai/grok-5", viaRouter: false })).toBe(true);
   });
 

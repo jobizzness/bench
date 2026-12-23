@@ -153,10 +153,10 @@ describe("the model, from the composer", () => {
     ], entries: [entry()] });
 
     await ui.open("auth");
-    expect(ui.$("#composer-model")!.textContent).toBe("Opus 5");
+    expect(ui.$("#composer-model")!.textContent).toBe("Opus 5.6");
 
     await ui.open("billing");
-    expect(ui.$("#composer-model")!.textContent).toBe("Sonnet 5");
+    expect(ui.$("#composer-model")!.textContent).toBe("Sonnet 5.6");
   });
 
   it("names the router, not a model, on an auto tab that has not answered yet", async () => {
