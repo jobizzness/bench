@@ -111,6 +111,7 @@ const keySync = new KeySync({ registry, check: checkKey, usageOf: fetchUsage });
 // Cloud workstations this machine can start and stop for a cockpit, from
 // `~/.bench/power.json`. No file, no targets, no change (#215).
 const power = new PowerHub({ entries: loadPowerConfig(config.home) });
+power.checkAll();
 
 const remote = new RemoteController({
   home: config.home,

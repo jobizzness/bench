@@ -68,6 +68,21 @@ function hub(entries: Record<string, ReturnType<typeof entry>>, extra: Record<st
 }
 
 describe("PowerHub", () => {
+  it("checks every target once when asked at startup (#227)", async () => {
+    const said: string[] = [];
+    const hub = new PowerHub({ entries: { a: entry({ status: "echo running" }), b: entry({ status: "echo stopped" }) }, log: (l) => said.push(l) });
+    hub.checkAll();
+    await Promise.all([hub.idle("a"), hub.idle("b")]);
+    expect(hub.list().map((t) => [t.name, t.state])).toEqual([["a", "running"], ["b", "off"]]);
+    expect(said.filter((l) => l.includes("startup")).length).toBe(2);
+  });
+
+  it("checks nothing at startup with nothing configured", () => {
+    const hub = new PowerHub({ entries: {} });
+    expect(() => hub.checkAll()).not.toThrow();
+    expect(hub.list()).toEqual([]);
+  });
+
   it("runs only the configured command, then reads the state from status", async () => {
     const { power, said } = hub({ workstation: entry({ status: "echo vm is stopped" }) });
     const outcome = power.request("workstation", "start", "local");

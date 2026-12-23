@@ -90,8 +90,10 @@ export function powerControls(target: PowerTarget): PowerControls {
     && target.last.code !== 0 && target.state !== "off";
   return {
     note: null,
-    start: target.state === "off",
-    stop: target.state === "running",
+    // Unknown offers both (#227): a status line that does not parse must not
+    // lock the developer out of their own machine.
+    start: target.state === "off" || target.state === "unknown",
+    stop: target.state === "running" || target.state === "unknown",
     check: true,
     force: refused && target.canForce,
   };
