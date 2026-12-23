@@ -2064,15 +2064,17 @@ describe("what a new specialist runs on", () => {
     expect(registry.modelFor("specialist")).toBe("opus");
   });
 
-  it("falls back to something direct when there is no OpenRouter key", async () => {
-    // A registry built for a test finds no credentials, which is exactly the
-    // case this fallback is for: the cheap model is unreachable, and running
-    // Opus instead without saying so is the expensive silent failure.
+  it("needs no OpenRouter key for any built-in role (#224)", async () => {
+    // A registry built for a test finds no credentials. Every default is
+    // direct now - Sonnet for reading and writing code, Opus for judgement -
+    // so nothing falls back and nothing needs a key to start.
     const { config } = await setup();
     const registry = new SessionRegistry(config as never);
 
-    expect(registry.modelFor("researcher")).toBe("haiku");
+    expect(registry.modelFor("researcher")).toBe("sonnet");
+    expect(registry.modelFor("reviewer")).toBe("sonnet");
     expect(registry.modelFor("implementer")).toBe("sonnet");
+    expect(registry.modelFor("assessor")).toBe("opus");
   });
 
   it("prefers the developer's own answer over the built-in one", async () => {

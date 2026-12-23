@@ -164,7 +164,8 @@ describe("a specialist on Anthropic", () => {
     try {
       const reply = await ask({ model: "opus" });
       expect(reply).toContain("base:none");
-      expect(reply).toContain("model:opus");
+      // Pinned to the exact model the alias means (#224), still direct.
+      expect(reply).toContain("model:claude-opus-5-6");
     } finally {
       if (before !== undefined) process.env.ANTHROPIC_BASE_URL = before;
     }

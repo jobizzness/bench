@@ -30,8 +30,17 @@ export interface Model {
   /** What is passed to `claude --model`. */
   id: string;
   label: string;
-  /** What the alias resolved to when this list was last checked. */
+  /** What the alias resolved to when this list was last checked - or, where
+   * `pinned`, the exact model Bench asks the CLI for. */
   resolves: string;
+  /**
+   * Passed to the CLI as `resolves` rather than as the alias (#224). The
+   * alias follows whatever the installed Claude Code maps it to, which lags
+   * a release: 2.1.347 still sent `sonnet` to 5.5 after 5.6 was served.
+   * Pinning keeps the stored id (`opus`) stable - nothing to migrate - while
+   * Bench decides which model that means.
+   */
+  pinned?: boolean;
 }
 
 /**
@@ -67,11 +76,18 @@ export function antigravityModelOf(id: string): string | undefined {
 }
 
 export const MODELS: readonly Model[] = [
-  { id: "opus", label: "Opus 5", resolves: "claude-opus-5" },
-  { id: "sonnet", label: "Sonnet 5", resolves: "claude-sonnet-5" },
+  { id: "opus", label: "Opus 5.6", resolves: "claude-opus-5-6", pinned: true },
+  { id: "sonnet", label: "Sonnet 5.6", resolves: "claude-sonnet-5-6", pinned: true },
   { id: "fable", label: "Fable 5", resolves: "claude-fable-5" },
   { id: "haiku", label: "Haiku 4.5", resolves: "claude-haiku-4-5-20251001" },
 ];
+
+/** What to hand `claude --model` for a model id: the exact model for a pinned
+ * alias, anything else verbatim. */
+export function cliModel(id: string): string {
+  const known = MODELS.find((m) => m.id === id);
+  return known?.pinned ? known.resolves : id;
+}
 
 /** What a specialist runs on unless someone says otherwise. */
 export const DEFAULT_MODEL = "opus";

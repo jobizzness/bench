@@ -28,36 +28,21 @@ export interface RoleModel {
 }
 
 export const ROLE_MODELS: Record<Role, RoleModel> = {
-  // The general-purpose tab owns work from spec to done, planning included,
-  // so it stays where it has always been.
+  // Two models, by how hard the work is (#224): Opus where the call is the
+  // hard part - owning a job, deciding what to build, judging the whole -
+  // and Sonnet where the work is reading and writing code. Both direct, on
+  // the subscription already paid for; OpenRouter models stay pickable but
+  // no role defaults to one.
   specialist: { preferred: "opus", direct: "opus", because: "Owns the whole job, planning included." },
-  // Flagship only, and deliberately not through OpenRouter even though Opus
-  // is listed there: routing it would move the spend off a subscription that
-  // is already paid for and onto a card.
   planner: { preferred: "opus", direct: "opus", because: "Deciding what to build is the one place to spend the most." },
-  // A model built for code, on the role whose output has to compile.
   implementer: {
     preferred: "sonnet",
     direct: "sonnet",
     because: "Flagship coding model from Anthropic, extremely precise for writing code on the one turn that must compile.",
   },
-  // Also a coding model - reviewing a diff is reading code, not chatting
-  // about it - but the cheap one with a window big enough to hold a branch.
-  reviewer: {
-    preferred: "google/gemini-2.5-flash",
-    direct: "haiku",
-    because: "Reviews code and checks diffs across huge branches with near-zero cost.",
-  },
-  researcher: {
-    preferred: "google/gemini-2.5-flash",
-    direct: "haiku",
-    because: "Reads a great deal and judges little, so Gemini's huge context and low price is perfect.",
-  },
-  assessor: {
-    preferred: "google/gemini-3.1-pro-preview",
-    direct: "opus",
-    because: "A flagship from a different house, on the end-to-end view.",
-  },
+  reviewer: { preferred: "sonnet", direct: "sonnet", because: "Reviewing a diff is reading code - the coding model, not the flagship." },
+  researcher: { preferred: "sonnet", direct: "sonnet", because: "Reads a great deal and judges little, so the coding model rather than the flagship." },
+  assessor: { preferred: "opus", direct: "opus", because: "The end-to-end view is judgement, so the flagship." },
 };
 
 /**

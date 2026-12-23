@@ -43,7 +43,7 @@ describe("what a specialist is running on", () => {
     const host = render(<Meta row={row()} />);
     expect([...host.querySelectorAll(".meta > *")].map((s) => s.textContent))
       .toEqual(["specialist", "Bash"]);
-    expect(host.querySelector(".meta-trailer")!.textContent).toBe("Opus 5");
+    expect(host.querySelector(".meta-trailer")!.textContent).toBe("Opus 5.6");
   });
 
   it("shows a model this cockpit has never heard of as itself", () => {

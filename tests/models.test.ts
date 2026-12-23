@@ -60,7 +60,7 @@ describe("what this bench will accept as a model", () => {
 
 describe("what a model is called", () => {
   it("uses the friendly name for Anthropic's", () => {
-    expect(modelLabel("opus")).toBe("Opus 5");
+    expect(modelLabel("opus")).toBe("Opus 5.6");
     expect(modelLabel("haiku")).toBe("Haiku 4.5");
   });
 

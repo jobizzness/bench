@@ -151,11 +151,11 @@ describe("what each kind of work runs on", () => {
     // both opened on Opus, because Opus was the only default there was.
     await open();
 
-    expect(shown("planner")).toBe("Opus 5");
-    expect(shown("researcher")).toBe("gemini-2.5-flash");
-    expect(shown("reviewer")).toBe("gemini-2.5-flash");
-    expect(shown("implementer")).toBe("Sonnet 5");
-    expect(shown("assessor")).toBe("gemini-3.1-pro-preview");
+    expect(shown("planner")).toBe("Opus 5.6");
+    expect(shown("researcher")).toBe("Sonnet 5.6");
+    expect(shown("reviewer")).toBe("Sonnet 5.6");
+    expect(shown("implementer")).toBe("Sonnet 5.6");
+    expect(shown("assessor")).toBe("Opus 5.6");
   });
 
   it("shows the developer's own answer where they have given one", async () => {
@@ -185,7 +185,7 @@ describe("what each kind of work runs on", () => {
 
     await ui.click(ui.$('.s-role[data-role="researcher"] .s-role-reset'));
 
-    expect(shown("researcher")).toBe("gemini-2.5-flash");
+    expect(shown("researcher")).toBe("Sonnet 5.6");
   });
 
   it("offers no reset on a role nobody has touched", async () => {
@@ -247,16 +247,16 @@ describe("picking a model in Settings", () => {
     await ui.click(ui.$("#open-settings"));
     await waitFor(() => ui.$("#s-roles"), "the rules page");
 
-    expect(shown("researcher")).toBe("gemini-2.5-flash");
+    expect(shown("researcher")).toBe("Sonnet 5.6");
   });
 
   it("changes only the role that was open", async () => {
     await open();
     await ui.click(ui.$('.s-role[data-role="reviewer"] .s-role-model'));
     await waitFor(() => ui.$("#s-role-dialog-search"), "the picker");
-    await ui.click(ui.$("#s-role-dialog .model-option[data-model='sonnet']"));
+    await ui.click(ui.$("#s-role-dialog .model-option[data-model='opus']"));
 
-    expect(shown("reviewer")).toBe("Sonnet 5");
-    expect(shown("researcher")).toBe("gemini-2.5-flash");
+    expect(shown("reviewer")).toBe("Opus 5.6");
+    expect(shown("researcher")).toBe("Sonnet 5.6");
   });
 });

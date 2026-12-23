@@ -564,6 +564,28 @@ describe("ClaudeSession", () => {
     session.stop();
   });
 
+  it("asks the CLI for the exact model a pinned alias means, not the alias (#224)", async () => {
+    const session = await makeSession(ARGS_CLI, { model: "sonnet" });
+    const ended = once(session, "turn-end");
+    session.open();
+    session.send("hello");
+    const [result] = await ended;
+
+    expect(result.result).toContain("--model claude-sonnet-5-6");
+    session.stop();
+  });
+
+  it("passes an OpenRouter id or an unpinned alias through untouched", async () => {
+    const session = await makeSession(ARGS_CLI, { model: "haiku" });
+    const ended = once(session, "turn-end");
+    session.open();
+    session.send("hello");
+    const [result] = await ended;
+
+    expect(result.result).toContain("--model haiku");
+    session.stop();
+  });
+
   it("hands the exit code and the child's last words to whoever is listening", async () => {
     // Without this the daemon can only say "process exited", and the one line
     // that explains why - which the CLI does print - is thrown away.

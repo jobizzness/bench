@@ -214,7 +214,7 @@ describe("which model a specialist runs on", () => {
     await waitFor(() => ui.$("#f-model"), "the dialog");
 
     expect(ui.$("#f-model")!.tagName).toBe("BUTTON");
-    expect(ui.$("#f-model")!.textContent).toBe("Opus 5");
+    expect(ui.$("#f-model")!.textContent).toBe("Opus 5.6");
     ui.unmount();
   });
 
@@ -236,17 +236,17 @@ describe("the model a role starts on", () => {
     await open();
 
     await ui.pick(ui.$("#f-role"), "researcher");
-    expect(ui.$("#f-model")!.textContent).toBe("gemini-2.5-flash");
+    expect(ui.$("#f-model")!.textContent).toBe("Sonnet 5.6");
 
     await ui.pick(ui.$("#f-role"), "planner");
-    expect(ui.$("#f-model")!.textContent).toBe("Opus 5");
+    expect(ui.$("#f-model")!.textContent).toBe("Opus 5.6");
   });
 
   it("says why it is on that one", async () => {
     await open();
     await ui.pick(ui.$("#f-role"), "reviewer");
 
-    expect(ui.$("#f-model-why")!.textContent).toContain("Reviews code and checks diffs");
+    expect(ui.$("#f-model-why")!.textContent).toContain("Reviewing a diff is reading code");
   });
 
   it("keeps a model you picked when you change the role", async () => {
@@ -271,7 +271,7 @@ describe("the model a role starts on", () => {
     await fill("audit");
     await ui.click(ui.$("#f-create"));
 
-    expect(created()!.body.model).toBe("google/gemini-3.1-pro-preview");
+    expect(created()!.body.model).toBe("opus");
   });
 });
 
