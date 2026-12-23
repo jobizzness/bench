@@ -62,7 +62,7 @@ export async function deregisterMachine(client: FirestoreClient, uid: string, ma
 export async function removeMachine(client: FirestoreClient, uid: string, machineId: string): Promise<void> {
   const base = machinePath(uid, machineId);
   await client.remove(`${base}/presence/state`);
-  for (const sub of ["commands", "results", "mirror", "notify"]) {
+  for (const sub of ["commands", "results", "mirror", "notify", "power"]) {
     const docs = await client.list(`${base}/${sub}`);
     await Promise.all(docs.map(({ id }) => client.remove(`${base}/${sub}/${id}`)));
   }

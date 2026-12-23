@@ -473,3 +473,49 @@ describe("turning remote off when the first delete fails (#213)", () => {
     expect(backend.docs.has("users/u1/machines/" + connected.machineId)).toBe(false);
   });
 });
+
+describe("publishing power targets (#215)", () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  const source = (targets: unknown[]) => {
+    const listeners = new Set<() => void>();
+    return {
+      enabled: targets.length > 0,
+      list: () => targets as never,
+      onChange: (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; },
+      fire: () => listeners.forEach((l) => l()),
+      count: () => listeners.size,
+    };
+  };
+
+  it("writes the targets under its machine document, and again when they change", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    const { fetchImpl, docs } = fakeBackend();
+    const power = source([{ name: "workstation", state: "off" }]);
+    const state = await controller(await home(), fetchImpl, { power }).connect("rt-0", "u1");
+    const path = `users/u1/machines/${state.machineId}/power/state`;
+    expect(JSON.parse(String((docs.get(path)!.fields.payload as { stringValue: string }).stringValue))[0].name).toBe("workstation");
+
+    docs.delete(path);
+    power.fire();
+    expect(docs.has(path)).toBe(false);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(docs.has(path)).toBe(true);
+  });
+
+  it("publishes nothing with no targets, and stops listening on disconnect", async () => {
+    const { fetchImpl, docs } = fakeBackend();
+    const none = source([]);
+    const off = await controller(await home(), fetchImpl, { power: none }).connect("rt-0", "u1");
+    expect([...docs.keys()].some((k) => k.endsWith("/power/state"))).toBe(false);
+    expect(none.count()).toBe(0);
+    expect(off.connected).toBe(true);
+
+    const some = source([{ name: "w" }]);
+    const remote = controller(await home(), fetchImpl, { power: some });
+    await remote.connect("rt-0", "u1");
+    expect(some.count()).toBe(1);
+    await remote.disconnect();
+    expect(some.count()).toBe(0);
+  });
+});

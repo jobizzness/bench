@@ -14,6 +14,8 @@ import { FirestoreListener } from "./firestore-listen.js";
 import type { LocalCaller } from "./command-runner.js";
 import type { RosterRow } from "../../shared/types.js";
 import type { RemoteState } from "../../shared/remote.js";
+import { encode } from "../../shared/remote-codec.js";
+import type { PowerTargetView } from "../../shared/power.js";
 
 export type { RemoteState } from "../../shared/remote.js";
 
@@ -37,6 +39,16 @@ export interface RemoteControllerLike {
   disconnect(): Promise<RemoteState>;
   renameMachine(name: string): Promise<RemoteState>;
 }
+
+/** What the controller needs of `PowerHub`. */
+export interface PowerSource {
+  enabled: boolean;
+  list(): PowerTargetView[];
+  onChange(listener: () => void): () => void;
+}
+
+/** Output changes by the line; Firestore is written at most this often. */
+const POWER_PUBLISH_MS = 1_500;
 
 export interface RemoteControllerOptions {
   home: string;
@@ -62,6 +74,10 @@ export interface RemoteControllerOptions {
    * either alone is a daemon that can hold an identity but never carries
    * remote traffic. */
   callLocal?: LocalCaller;
+  /** The power targets this machine controls (#215): published under its
+   * machine document so a phone sees them while the target is off, and the
+   * reason the bridge answers commands with nothing broadcast. */
+  power?: PowerSource;
   /** Carry presence and commands over a Firestore `Listen` stream rather
    * than polling for them (see `firestore-listen.ts`), falling back to
    * polling whenever the stream is down. Off unless asked for, so tests that
@@ -96,6 +112,8 @@ export class RemoteController implements RemoteControllerLike {
   private machineName: string | null = null;
   private error: string | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  private powerTimer: ReturnType<typeof setTimeout> | null = null;
+  private unsubscribePower: (() => void) | null = null;
   private bridge: RemoteBridge | null = null;
   private resumeTimer: ReturnType<typeof setTimeout> | null = null;
   private sweepTimer: ReturnType<typeof setTimeout> | null = null;
@@ -225,6 +243,28 @@ export class RemoteController implements RemoteControllerLike {
     return this.state();
   }
 
+  private startPublishingPower(identity: RemoteIdentity): void {
+    const power = this.opts.power;
+    const client = this.client;
+    if (!power?.enabled || client === null) return;
+    const publish = () => {
+      this.powerTimer = null;
+      void client.set(`users/${identity.uid}/machines/${identity.machineId}/power/state`, {
+        payload: encode(power.list()), at: Date.now(),
+      }).catch(() => { /* The next change, or the next heartbeat, publishes again. */ });
+    };
+    const soon = () => { this.powerTimer ??= setTimeout(publish, POWER_PUBLISH_MS); };
+    this.unsubscribePower = power.onChange(soon);
+    publish();
+  }
+
+  private stopPublishingPower(): void {
+    this.unsubscribePower?.();
+    this.unsubscribePower = null;
+    if (this.powerTimer) clearTimeout(this.powerTimer);
+    this.powerTimer = null;
+  }
+
   async renameMachine(name: string): Promise<RemoteState> {
     if (this.identity === null || this.client === null) {
       throw new Error("remote is not on");
@@ -251,6 +291,7 @@ export class RemoteController implements RemoteControllerLike {
     this.heartbeatTimer = null;
     this.bridge?.stop();
     this.bridge = null;
+    this.stopPublishingPower();
     this.identity = null;
     this.machineName = null;
     this.opts.onClient?.(null, null);
@@ -298,6 +339,7 @@ export class RemoteController implements RemoteControllerLike {
         uid: identity.uid,
         machineId: identity.machineId,
         listBroadcast: this.opts.listBroadcast,
+        serveWithoutBroadcast: () => this.opts.power?.enabled === true,
         callLocal: this.opts.callLocal,
         ...(this.opts.pushListener ? {
           listen: (targets, onChange) => new FirestoreListener({
@@ -313,6 +355,7 @@ export class RemoteController implements RemoteControllerLike {
       this.bridge.start();
     }
 
+    this.startPublishingPower(identity);
     saveIdentity(this.opts.home, identity);
 
     try {

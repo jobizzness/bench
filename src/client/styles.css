@@ -5993,3 +5993,12 @@ button.badge-clear { font: inherit; letter-spacing: inherit; }
   font: 400 11px/1 var(--mono); letter-spacing: 0.04em; white-space: nowrap;
   color: var(--wants); background: var(--wants-dim); border-radius: 3px; padding: 4px 7px;
 }
+
+/* Power controls on a workstation card (#215) */
+.station-power { display: flex; flex-direction: column; gap: 10px; padding: 0 22px 18px; }
+.station-power > .station-say { padding: 0; }
+.power-state { color: var(--text); font-weight: 600; }
+.station-output {
+  margin: 0; padding: 10px 12px; max-height: 14em; overflow: auto; border-radius: 8px;
+  background: var(--raised); color: var(--muted); font: 12.5px/1.5 var(--mono); white-space: pre-wrap;
+}

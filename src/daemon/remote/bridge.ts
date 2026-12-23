@@ -89,6 +89,11 @@ export interface RemoteBridgeOptions {
    * reflected on the next tick without this module knowing the registry
    * exists. */
   listBroadcast: () => RosterRow[];
+  /** Whether this machine has something to answer even with nothing
+   * broadcast - a power target a phone can start or stop (#215). Without it a
+   * machine with no broadcast specialist is deaf to commands, which is the
+   * very machine a power controller usually is. */
+  serveWithoutBroadcast?: () => boolean;
   callLocal: LocalCaller;
   now?: () => number;
   setIntervalImpl?: typeof setInterval;
@@ -153,6 +158,7 @@ export class RemoteBridge {
       uid: opts.uid,
       machineId: opts.machineId,
       listBroadcast: opts.listBroadcast,
+      serveWithoutBroadcast: opts.serveWithoutBroadcast ?? (() => false),
       callLocal: opts.callLocal,
       now,
       setIntervalImpl: opts.setIntervalImpl ?? setInterval,
@@ -222,7 +228,7 @@ export class RemoteBridge {
   private async runPushedCommands(): Promise<void> {
     if (!this.listener || this.quotaPaused()) return;
     const broadcastRows = this.opts.listBroadcast();
-    if (broadcastRows.length === 0) return;
+    if (broadcastRows.length === 0 && !this.opts.serveWithoutBroadcast()) return;
     try {
       const writes = await runPendingCommands(
         this.opts.client, this.opts.uid, this.opts.machineId, broadcastRows, this.opts.callLocal,
@@ -266,7 +272,7 @@ export class RemoteBridge {
   }
 
   private async superviseOnce(): Promise<void> {
-    if (this.opts.listBroadcast().length === 0) {
+    if (this.opts.listBroadcast().length === 0 && !this.opts.serveWithoutBroadcast()) {
       // Nothing a viewer could see, so nothing worth a stream either.
       this.stopListening();
       if (this.active) {

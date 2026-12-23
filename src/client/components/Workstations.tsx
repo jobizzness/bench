@@ -6,6 +6,10 @@ import { relativeTime } from "../format.js";
 import { forgetMachine } from "../remote-roster.js";
 import { wantsAttention } from "../waiting.js";
 import { platformName, rowsOn, shortName, stationKey, type StationState, type Workstation } from "../workstations.js";
+import { PowerCard, PowerSection } from "./PowerSection.js";
+import { usePower } from "./usePower.js";
+import type { PowerTarget } from "../power.js";
+import type { PowerAction } from "../../shared/power.js";
 import { BackMark } from "./BackMark.js";
 import { useBenchActions, useBenchState } from "./context.js";
 import { useTick } from "./useTick.js";
@@ -33,6 +37,7 @@ export function Workstations({ onNewOn, signedIn, onSignIn, onBack }: {
   // "Heard from 2m ago" has to move on its own; a machine that has gone
   // quiet is exactly the one that will not cause a render.
   useTick(15_000);
+  const { placed, act } = usePower(workstations);
 
   return (
     <section id="workstations">
@@ -41,12 +46,16 @@ export function Workstations({ onNewOn, signedIn, onSignIn, onBack }: {
         <h2 className="page-title">Workstations</h2>
         <p className="page-note">Every computer running Bench on your account.</p>
 
-        {workstations.length > 0
+        {workstations.length > 0 || placed.alone.length > 0
           ? (
             <ul id="stations">
               {workstations.map((station) => (
-                <Station key={stationKey(station)} station={station} onNew={() => onNewOn(stationKey(station))} />
+                <Station
+                  key={stationKey(station)} station={station} onNew={() => onNewOn(stationKey(station))}
+                  power={placed.byStation.get(stationKey(station))} act={act}
+                />
               ))}
+              {placed.alone.map((target) => <PowerCard key={target.name} target={target} act={act} />)}
             </ul>
           )
           : <p className="station-say">No computer has reported in yet. Start Bench on one with remote turned on.</p>}
@@ -61,7 +70,12 @@ export function Workstations({ onNewOn, signedIn, onSignIn, onBack }: {
   );
 }
 
-function Station({ station, onNew }: { station: Workstation; onNew: () => void }) {
+function Station({ station, onNew, power, act }: {
+  station: Workstation;
+  onNew: () => void;
+  power?: PowerTarget;
+  act: (target: PowerTarget, action: PowerAction) => Promise<string | null>;
+}) {
   const { rows } = useBenchState();
   const { select } = useBenchActions();
   const [name, setName] = useState<string | null>(null);
@@ -153,6 +167,7 @@ function Station({ station, onNew }: { station: Workstation; onNew: () => void }
         </div>
       </div>
 
+      {power && <PowerSection target={power} act={act} />}
       {confirming && !busy && <p className="station-say">It comes back by itself if Bench starts on it again.</p>}
       {error && <p className="station-say station-error" role="alert">{error}</p>}
       {station.slow && <p className="station-say">Near today's Firestore limit, so it is updating more slowly.</p>}

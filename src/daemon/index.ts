@@ -20,6 +20,7 @@ import { widenConnectAttempts } from "./network.js";
 import { findHeadroom, HeadroomProxy } from "./headroom.js";
 import { execGit, SelfUpdateWatcher } from "./self-update-watcher.js";
 import { antigravityModels } from "./antigravity-models.js";
+import { PowerHub, loadPowerConfig } from "./power.js";
 
 // Before anything reaches out: every key check, usage read and Firestore
 // call below goes through the same connect path - see network.ts.
@@ -87,6 +88,9 @@ const callLocal: LocalCaller = async (method, path, body) => {
     method,
     headers: {
       "x-bench-token": config.token,
+      // Only a command relayed from Firestore comes through here; the power
+      // routes log it as their source.
+      "x-bench-relay": "remote",
       ...(body !== undefined ? { "content-type": "application/json" } : {}),
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -104,6 +108,10 @@ const callLocal: LocalCaller = async (method, path, body) => {
 // establishes, which is also what profile sign-in hands over.
 const keySync = new KeySync({ registry, check: checkKey, usageOf: fetchUsage });
 
+// Cloud workstations this machine can start and stop for a cockpit, from
+// `~/.bench/power.json`. No file, no targets, no change (#215).
+const power = new PowerHub({ entries: loadPowerConfig(config.home) });
+
 const remote = new RemoteController({
   home: config.home,
   apiKey: FIREBASE_WEB_CONFIG.apiKey,
@@ -111,6 +119,7 @@ const remote = new RemoteController({
   version,
   listBroadcast: () => registry.list().filter((row) => row.broadcast),
   callLocal,
+  power,
   // Push over a Firestore Listen stream, polling only while it is down.
   // `BENCH_REMOTE_LISTEN=0` is the way back to polling alone, for a network
   // that mangles long-lived HTTP/2 streams.
@@ -150,6 +159,7 @@ const server = createServer({
   usage: usageSource({ benchKey: () => registry.getApiKey() }),
   credit: creditSource({ key: () => registry.getRouterKey() }),
   remote,
+  power,
   headroom,
   selfUpdate: selfUpdate ?? undefined,
 });

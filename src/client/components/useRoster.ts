@@ -446,7 +446,7 @@ export function useRoster(watching: string | null = null): Roster {
         id: m.id, name: m.name, here: false,
         state: machineIsAsleep(m, now) ? "asleep" : mirrored.has(m.id) ? "awake" : waking.has(m.id) ? "waking" : "quiet",
         lastSeen: m.lastSeen, platform: m.platform, version: m.version,
-        slow: slow.has(m.id), ref: { uid: uid!, machineId: m.id },
+        slow: slow.has(m.id), ref: { uid: uid!, machineId: m.id }, host: m.host,
       });
     }
     // The ones you can use above the ones you cannot.
