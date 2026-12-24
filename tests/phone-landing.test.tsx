@@ -14,8 +14,8 @@ import { waitFor } from "./helpers/wait-for.js";
  * `matchMedia` here rather than a resize. What these hold in place: nothing
  * is ever selected on open, tapping a waiting row opens its decision as a
  * sheet *over* the roster rather than replacing the screen with it (#90),
- * and answering one still advances straight to the next without a detour
- * back through the roster.
+ * and answering one still advances straight to the next in the same project
+ * without a detour back through the roster - never into another one (#229).
  *
  * `#unblock` is a `<dialog>` now, always mounted - `bootCockpit`'s
  * `polyfillDialogs()` gives jsdom `showModal`/`close`, so `hasAttribute
@@ -165,12 +165,14 @@ describe("landing on a phone", () => {
     expect(ui.$('.row[data-waiting="true"]')).toBeNull();
   });
 
-  it("answering moves to the next one, re-populating the same sheet rather than closing and reopening", async () => {
+  it("answering moves to the next one in the project, re-populating the same sheet rather than closing and reopening", async () => {
     setNarrow(true);
     ui = await bootCockpit({
       rows: [
         waitingRow({ id: "a", label: "alpha", project: "/var/www/bench" }),
-        waitingRow({ id: "b", label: "beta", project: "/var/www/teledoctor" }),
+        // Ahead of beta in roster order, and still not where answering goes.
+        waitingRow({ id: "x", label: "other", project: "/var/www/teledoctor" }),
+        waitingRow({ id: "b", label: "beta", project: "/var/www/bench" }),
       ],
       decision: plain("Ship it?"),
     });
@@ -179,12 +181,14 @@ describe("landing on a phone", () => {
     await waitFor(() => ui.$("#unblock-options .option"), "the first decision");
     expect(ui.$("#unblock-head .eyebrow")!.textContent).toContain("bench · alpha");
     expect(sheetOpen()).toBe(true);
+    // Counts what answering will move through, not every project's.
+    expect(ui.$("#unblock-count")!.textContent).toBe("1 of 2");
 
     await ui.click(ui.$("#unblock-options .option"));
     await ui.click(ui.$("#unblock-answer"));
 
     await waitFor(
-      () => ui.$("#unblock-head .eyebrow")?.textContent?.includes("teledoctor · beta") ? ui.$("#unblock") : null,
+      () => ui.$("#unblock-head .eyebrow")?.textContent?.includes("bench · beta") ? ui.$("#unblock") : null,
       "the next one",
     );
     // Never closed in between - the same dialog stayed open and swapped
@@ -195,6 +199,30 @@ describe("landing on a phone", () => {
     const answers = ui.sent.filter((s) => s.url.includes("/answer"));
     expect(answers).toHaveLength(1);
     expect(answers[0].url).toContain("/api/sessions/a/answer");
+  });
+
+  it("does not open another project's decision when this project has no more (#229)", async () => {
+    setNarrow(true);
+    ui = await bootCockpit({
+      rows: [
+        waitingRow({ id: "a", label: "alpha", project: "/var/www/bench" }),
+        waitingRow({ id: "x", label: "other", project: "/var/www/teledoctor" }),
+      ],
+      decision: plain("Ship it?"),
+    });
+    await ui.open("alpha");
+
+    await waitFor(() => ui.$("#unblock-options .option"), "the decision");
+    expect(ui.$("#unblock-count")).toBeNull();
+    await ui.click(ui.$("#unblock-options .option"));
+    await ui.click(ui.$("#unblock-answer"));
+
+    await waitFor(() => (!sheetOpen() ? ui.$("#app") : null), "the sheet to close");
+    expect(pane()).toBe("roster");
+    // Still there to be found, just not opened for you - and the bench is
+    // not clear while it is.
+    expect(ui.$('.row[data-id="x"]')!.dataset.waiting).toBe("true");
+    expect(ui.$("#roster-list")!.dataset.settled).toBe("false");
   });
 
   it("answering the last one closes the sheet and leaves the roster in front", async () => {

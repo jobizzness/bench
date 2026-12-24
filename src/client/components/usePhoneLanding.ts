@@ -43,8 +43,12 @@ export interface PhoneLanding {
    * answered this session but the roster has not caught up to yet (see
    * `justAnswered` below). */
   waitingCount: number;
+  /** The same count for the selected row's own project: how many decisions
+   * answering this one will move through, since `advance` stays inside it. */
+  waitingInProject: number;
   /** Call once `row`'s answer has posted. Moves on to whatever else is
-   * waiting, or leaves the roster in front of you if that was the last one. */
+   * waiting in the same project, or leaves the roster in front of you if that
+   * was the project's last one (#229). */
   advance: (row: RosterRow) => void;
   /** Marks `row` answered without moving the selection - what `DecisionSheet`
    * calls the instant its POST succeeds, before its own exit motion plays, so
@@ -83,8 +87,10 @@ export interface PhoneLanding {
  * go find. `.row[data-waiting="true"]` already carries a tinted background
  * and a rail wide and warm enough to spot from across the room (see
  * styles.css and #79's crossing animation) - tapping it is what opens a
- * decision sheet, and answering one still moves straight to the next
- * without a detour back through the roster in between (`advance`, below).
+ * decision sheet, and answering one still moves straight to the next in the
+ * same project without a detour back through the roster in between
+ * (`advance`, below). Never into another project: that was being dropped
+ * somewhere all over again, mid-thought (#229).
  *
  * Tapping used to replace the whole screen with the decision (the "unblock"
  * pane) - the same complaint #83 fixed for arrival, one level down (#90).
@@ -127,8 +133,9 @@ export function usePhoneLanding(
 
   const advance = useCallback((row: RosterRow) => {
     markAnswered(row);
-    const next = waiting.find((candidate) => candidate.id !== row.id) ?? null;
-    if (next === null) {
+    const others = waiting.filter((candidate) => candidate.id !== row.id);
+    const next = others.find((candidate) => candidate.project === row.project) ?? null;
+    if (others.length === 0) {
       // The last one - the bench clears. One deliberate beat, then quiet
       // again; a flag left set would replay as soon as the next `advance`
       // call happened to find nothing too, which is exactly right, but
@@ -149,7 +156,9 @@ export function usePhoneLanding(
   // behind it (the sheet, being a dialog rather than a pane, just does not
   // open at all now that nothing is asking for it - there is no equivalent
   // to fall back from).
-  const selectedWants = waiting.some((candidate) => candidate.id === selectedId);
+  const selectedWaiting = waiting.find((candidate) => candidate.id === selectedId);
+  const selectedWants = selectedWaiting !== undefined;
+  const waitingInProject = waiting.filter((candidate) => candidate.project === selectedWaiting?.project).length;
 
   // Above the breakpoint this is exactly what selectedId ? "stage" : "roster"
   // always was, and stays that way regardless of `selectedWants` - the sheet
@@ -167,6 +176,7 @@ export function usePhoneLanding(
     select: rawSelect,
     browseRoster,
     waitingCount: waiting.length,
+    waitingInProject,
     advance,
     markAnswered,
     justAnswered,
