@@ -751,7 +751,7 @@ export function App() {
         row={row}
         decision={decision}
         decisionSettled={decisionState.settled}
-        waitingCount={landing.waitingCount}
+        waitingCount={landing.waitingInProject}
         onAnswering={() => { if (row) landing.markAnswered(row); }}
         onAnswered={() => { if (row) landing.advance(row); dismiss(); }}
         onClose={landing.browseRoster}
