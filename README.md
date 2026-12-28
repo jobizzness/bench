@@ -304,6 +304,15 @@ never answers a decision waiting on you, and never starts a tab you have not
 dispatched. Nothing comes back automatically: the other specialist replies the
 same way.
 
+**Your Google sign-in is what every machine trusts.** A machine obeys the
+account it is signed in to and no other. Anything holding that sign-in, whether
+a phone, a browser or another machine, can act as you on every machine that is
+listening, whatever the switch above says. That includes the specialists on a
+signed-in machine, because they run as your user and can read its
+`~/.bench/firebase.json`. So sign in only on machines where you trust what
+runs, and use `bench remote off` where you don't need to be reachable. A
+machine with nothing shared and no power controls does not listen.
+
 A specialist may only open, tell and close tabs on its own project, and may
 only close one it opened itself — not the developer's, and not its own. That
 check is in the command rather than the daemon, because the token is shared
