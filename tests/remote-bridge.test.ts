@@ -749,3 +749,46 @@ describe("the relay runs only what a remote cockpit sends (#235)", () => {
     });
   }
 });
+
+/** A command with a body, past "open" (shared) with "secret" not. */
+async function relayBody(path: string, body: unknown) {
+  const backend = fakeFirestore();
+  const client = firestoreClient({ projectId: "p", idToken: () => "tok", fetchImpl: backend.fetchImpl });
+  const ran: unknown[] = [];
+  const rows = [row("open", { broadcast: true }), row("also", { broadcast: true }), row("secret")];
+  await runPendingCommands(client, UID, MACHINE, rows.filter((r) => r.broadcast), async (_m, _p, sent) => {
+    ran.push(sent);
+    return { status: 200, contentType: "application/json", text: "{}" };
+  }, [{ id: "c1", data: { method: "POST", path, body: encode(body), at: Date.now() } }]);
+  const result = backend.docs.get(`users/${UID}/machines/${MACHINE}/results/c1`)!;
+  return { ran, status: result.status, text: decode<unknown>(String(result.body)) };
+}
+
+describe("a relayed body cannot name an unshared specialist (#242)", () => {
+  const share = "/api/sessions/open/share";
+
+  it("shares with the shared ones only", async () => {
+    const out = await relayBody(share, { seq: 1, to: ["secret", "also"], note: "do this" });
+    expect(out.ran).toEqual([{ seq: 1, to: ["also"], note: "do this" }]);
+  });
+
+  it("refuses a share with no shared specialist to go to", async () => {
+    expect(await relayBody(share, { seq: 1, to: ["secret"] })).toMatchObject({ ran: [], status: 403 });
+  });
+
+  it("refuses a create opened by an unshared specialist", async () => {
+    const out = await relayBody("/api/sessions", { project: "/p", label: "x", createdBy: "secret" });
+    expect(out).toMatchObject({ ran: [], status: 403 });
+  });
+
+  it("runs a create with a shared opener, or none", async () => {
+    for (const body of [{ project: "/p", label: "x", createdBy: "open" }, { project: "/p", label: "x" }]) {
+      expect((await relayBody("/api/sessions", body)).ran).toEqual([body]);
+    }
+  });
+
+  it("answers a refusal as text, which is what a phone reads", async () => {
+    const { text } = await relayBody(share, { seq: 1, to: ["secret"] });
+    expect(JSON.parse(text as string)).toEqual({ error: "this specialist is not broadcast" });
+  });
+});
