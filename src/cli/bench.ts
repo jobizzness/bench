@@ -8,6 +8,7 @@ import { askForRestart, runRestart, WORKER_COMMAND } from "./restart.js";
 import { isRole, ROLES } from "../shared/roles.js";
 import { slugify } from "../shared/slug.js";
 import { inheritedModel } from "../shared/auto-routers.js";
+import { quoted } from "../shared/sender.js";
 import type { PeerMachine } from "../shared/peers.js";
 
 /**
@@ -215,7 +216,7 @@ async function main(): Promise<void> {
         body: JSON.stringify({ ...away, text, from: process.env.BENCH_SESSION_ID, messageId: randomUUID() }),
       });
       process.stderr.write(
-        `bench: told ${sent.label} on ${sent.machine}. Its answer does not come back by itself: `
+        `bench: told ${quoted(sent.label)} on ${sent.machine}. Its answer does not come back by itself: `
         + "it has been told how to message you if it needs to. Do not poll or wait.\n",
       );
       return;

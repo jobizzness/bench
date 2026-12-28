@@ -1,7 +1,7 @@
 import { appendFile, readFile, mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { ThreadEntry, ThreadEntryInput } from "../shared/types.js";
-import { fromAnotherMachine, senderName, senderOf } from "../shared/sender.js";
+import { quoted, senderName, senderOf } from "../shared/sender.js";
 
 /**
  * One JSON object per line. Sequence numbers are assigned at read time from
@@ -83,12 +83,19 @@ export function summariseThread(entries: ThreadEntry[]): string {
 
     if (entry.kind === "user") {
       const sender = senderOf(entry);
+      if (sender.kind === "specialist" && sender.machine) {
+        // Fixed words first and the body on one line, so neither its label
+        // nor its text can start a line that reads as the developer's.
+        lines.push(`- Another machine's specialist ${quoted(sender.label)} on ${quoted(sender.machine.name)}: ${body.replace(/[\s\u0085]+/g, " ")}`);
+        continue;
+      }
       const who = sender.kind === "developer" ? "Developer" : sender.kind === "bench" ? "Bench" : `${senderName(sender)} (another specialist)`;
-      // On one line when it came from another machine, so its text cannot
-      // add a line that reads as the developer's.
-      lines.push(`- ${who}: ${fromAnotherMachine(sender) ? body.replace(/[\s\u0085]+/g, " ") : body}`);
+      lines.push(`- ${who}: ${body}`);
     } else if (entry.kind === "sent" && entry.to) {
-      lines.push(`- You told ${entry.to.label}: ${body}`);
+      // Only an id on another machine has a "/" in it, and its label is that
+      // machine's word.
+      const to = entry.to.id.includes("/") ? `another machine's specialist ${quoted(entry.to.label)}` : entry.to.label;
+      lines.push(`- You told ${to}: ${body}`);
     } else if (entry.kind === "note" && entry.to) {
       lines.push(`- (note) The developer told ${entry.to.label} directly: ${body}`);
     } else if (entry.kind === "reply") {

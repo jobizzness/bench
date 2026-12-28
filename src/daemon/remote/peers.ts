@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import type { RosterRow } from "../../shared/types.js";
+import type { RosterRow, SessionStatus } from "../../shared/types.js";
 import { decode, encode } from "../../shared/remote-codec.js";
-import { cleanName, peerAddress } from "../../shared/sender.js";
+import { cleanName, peerAddress, quoted } from "../../shared/sender.js";
 import { slugify } from "../../shared/slug.js";
 import type { PeerMachine, PeerTab } from "../../shared/peers.js";
 import type { FirestoreClient } from "./firestore-rest.js";
@@ -32,6 +32,14 @@ export const PEER_TEXT_MAX_BYTES = 16 * 1024;
 export const PEER_MESSAGES_PER_HOUR = 30;
 /** And most that one machine may send here in an hour, over all the tabs. */
 export const PEER_MESSAGES_PER_MACHINE_HOUR = 60;
+
+/** Every status there is, kept whole by the type. */
+const STATUSES: Record<SessionStatus, true> = {
+  provisioning: true, provisioning_failed: true, working: true, awaiting_decision: true,
+  awaiting_dispatch: true, crashed: true, done: true,
+};
+/** No spaces, so another machine cannot put a sentence where its model goes. */
+const MODEL_SHAPE = /^~?[a-z0-9][\w.:/-]{0,99}$/i;
 
 /** An id that ends up inside a Firestore path, so it must stay one segment. */
 const ID = /^[\w-]{1,64}$/;
@@ -316,7 +324,8 @@ function readAnswer(doc: Record<string, unknown>): Answer {
 function refusal(answer: Answer): string {
   // A daemon from before this existed has no such route.
   if (answer.status === 404 && (answer.body?.error ?? "not found") === "not found") return "runs an older Bench that cannot do this yet";
-  return cleanName(String(answer.body?.error ?? ""), `refused (${answer.status})`, 300);
+  const said = cleanName(String(answer.body?.error ?? ""), "", 300);
+  return said ? `refused, in that machine's words: ${quoted(said)}` : `refused (${answer.status})`;
 }
 
 /** What another machine says is on it, checked before any of it is printed. */
@@ -327,8 +336,8 @@ function readTabs(raw: unknown, machine: { id: string; name: string }): PeerTab[
     .map((tab) => ({
       id: String(tab.id),
       label: cleanName(String(tab.label ?? ""), "a specialist"),
-      model: cleanName(String(tab.model ?? ""), "?"),
-      status: cleanName(String(tab.status ?? ""), "?"),
+      model: MODEL_SHAPE.test(String(tab.model)) ? String(tab.model) : "?",
+      status: Object.hasOwn(STATUSES, String(tab.status)) ? String(tab.status) : "?",
     }));
   return tabs.map((tab) => {
     const twins = tabs.filter((other) => slugify(other.label) === slugify(tab.label));

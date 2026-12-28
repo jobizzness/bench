@@ -335,7 +335,7 @@ describe("specialists on another machine (#231)", () => {
     daemon = await fakeDaemon();
     const { stderr } = await runBench(env(), ["tell", "web@tower", "is", "it", "final?"]);
     expect(daemon.lastBody()).toMatchObject({ to: "web", machine: "tower", text: "is it final?", from: "sess-parent" });
-    expect(stderr).toContain("told web on Tower");
+    expect(stderr).toContain('told "web" on Tower');
     expect(stderr).toContain("does not come back by itself");
   });
 
