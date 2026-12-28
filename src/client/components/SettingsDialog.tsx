@@ -194,6 +194,7 @@ export function SettingsDialog({ open, onClose, activeMachineName }: {
 
         <PeerMessages
           on={draft.peerMessages ?? false}
+          awayMachine={activeMachineName}
           onChange={(peerMessages) => setDraft({ ...draft, peerMessages })}
         />
 

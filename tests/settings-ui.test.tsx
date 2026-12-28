@@ -2,7 +2,10 @@
  * @vitest-environment jsdom
  * @vitest-environment-options { "url": "http://localhost/?token=t" }
  */
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { SettingsDialog } from "../src/client/components/SettingsDialog.js";
 import { bootCockpit, row, type Cockpit } from "./helpers/cockpit.js";
 import { waitFor } from "./helpers/wait-for.js";
 
@@ -144,6 +147,37 @@ describe("the house rules page", () => {
 
     await waitFor(() => ui.$<HTMLTextAreaElement>("#s-style")?.value === "terse" || null, "the reload");
     expect(ui.$<HTMLTextAreaElement>("#s-style")!.value).toBe("terse");
+  });
+});
+
+/** The daemon ignores a relayed change to this one (#239), so a cockpit on
+ * another machine must not offer it as though it would take. */
+describe("the other-machines switch, seen from another machine", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+  async function dialog(activeMachineName: string | null) {
+    vi.stubGlobal("fetch", async (url: string) => url.endsWith("/api/settings")
+      ? Response.json({ settings: { codingStyle: "", workflowRules: "", peerMessages: true } })
+      : new Response("{}", { status: 404 }));
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    await act(async () => { root.render(<SettingsDialog open onClose={() => {}} activeMachineName={activeMachineName} />); });
+    const box = host.querySelector<HTMLInputElement>("#s-peer-messages")!;
+    await waitFor(() => box.checked || null, "the saved setting");
+    return { box, note: host.querySelector("#s-peer-messages-note")!.textContent ?? "", done: () => { act(() => root.unmount()); host.remove(); } };
+  }
+
+  it("shows what that machine has, unchangeable, and says where to change it", async () => {
+    const { box, note, done } = await dialog("Tower");
+    expect(box.disabled).toBe(true);
+    expect(note).toContain("can only be changed on Tower itself");
+    done();
+  });
+
+  it("is an ordinary switch at the machine", async () => {
+    const { box, note, done } = await dialog(null);
+    expect(box.disabled).toBe(false);
+    expect(note).not.toContain("can only be changed");
+    done();
   });
 });
 
