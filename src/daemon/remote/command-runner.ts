@@ -2,6 +2,7 @@ import type { FirestoreClient } from "./firestore-rest.js";
 import { decode, encode } from "../../shared/remote-codec.js";
 import { sessionIdIn } from "../../shared/remote-paths.js";
 import { isLoopbackOnlyPath } from "../loopback-only.js";
+import { isRelayable, relayTarget } from "./relay-routes.js";
 import type { RosterRow } from "../../shared/types.js";
 import { relayThreadText } from "./relay-thread.js";
 
@@ -40,7 +41,8 @@ export type LocalCaller = (
 
 /**
  * One pass over every pending command: refuse what names a session that is
- * not broadcast, run everything else against the daemon's own server, write
+ * not broadcast or a route not in `relay-routes.ts`, run everything else
+ * against the daemon's own server, write
  * the answer, and delete the command - the "2 writes, 2 reads, 2 deletes" per
  * action the design costs, split as: this reads and deletes the command (the
  * phone already paid the write to create it) and writes the result (the
@@ -91,16 +93,21 @@ export async function runPendingCommands(
       const path = String(data.path ?? "");
       const bodyText = typeof data.body === "string" ? data.body : "";
 
-      const namedSession = sessionIdIn(path);
+      const target = relayTarget(path);
+      const namedSession = target ? sessionIdIn(target.pathname) : null;
       let result: ResultDoc;
-      if (isLoopbackOnlyPath(path)) {
+      if (target === null) {
+        result = refused("a remote cockpit may not do that");
+      } else if (isLoopbackOnlyPath(target.pathname)) {
         // `callLocal` reaches the server over loopback, so the server's own
         // check would let this through and the key would land in Firestore.
-        result = { status: 403, contentType: "application/json", body: encode({ error: "only a program on this machine may do that" }) };
+        result = refused("only a program on this machine may do that");
       } else if (namedSession !== null && !broadcast.has(namedSession)) {
-        result = { status: 403, contentType: "application/json", body: encode({ error: "this specialist is not broadcast" }) };
+        result = refused("this specialist is not broadcast");
+      } else if (!isRelayable(method, target.pathname)) {
+        result = refused("a remote cockpit may not do that");
       } else {
-        result = await run(callLocal, method, path, bodyText);
+        result = await run(callLocal, method, target, bodyText);
       }
 
       await Promise.all([
@@ -128,7 +135,13 @@ export async function runPendingCommands(
   return writes;
 }
 
-async function run(callLocal: LocalCaller, method: string, path: string, bodyText: string): Promise<ResultDoc> {
+function refused(error: string): ResultDoc {
+  return { status: 403, contentType: "application/json", body: encode({ error }) };
+}
+
+async function run(
+  callLocal: LocalCaller, method: string, { pathname, search }: { pathname: string; search: string }, bodyText: string,
+): Promise<ResultDoc> {
   // Neither failure here is Firestore's, so neither is worth a retry: a body
   // that will not parse never will, and a local call that threw would throw
   // again on the next tick - leaving the command in place to be retried
@@ -141,7 +154,7 @@ async function run(callLocal: LocalCaller, method: string, path: string, bodyTex
   }
   let answer: Awaited<ReturnType<LocalCaller>>;
   try {
-    answer = await callLocal(method, path, body);
+    answer = await callLocal(method, pathname + search, body);
   } catch (error) {
     return {
       status: 502,
@@ -150,7 +163,7 @@ async function run(callLocal: LocalCaller, method: string, path: string, bodyTex
     };
   }
   const { status, contentType, text } = answer;
-  const relayed = status === 200 && method === "GET" && THREAD_ROUTE.test(path) ? relayThreadText(text) : text;
+  const relayed = status === 200 && method === "GET" && THREAD_ROUTE.test(pathname) ? relayThreadText(text) : text;
   const encoded = encode(relayed);
   // Firestore refuses a field this size, and a refused write leaves the
   // command in place to be retried - forever, with the phone waiting on it.

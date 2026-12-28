@@ -324,11 +324,11 @@ describe("RemoteBridge with a push listener", () => {
     expect(l.started).toBe(true);
     h.requests.length = 0;
 
-    l.commands = [{ id: "c1", data: { method: "POST", path: "/api/sessions/s1/messages", body: encode({ t: 1 }), at: 1 } }];
+    l.commands = [{ id: "c1", data: { method: "POST", path: "/api/sessions/s1/message", body: encode({ t: 1 }), at: 1 } }];
     l.onChange("commands");
     await flush(); await flush();
 
-    expect(h.localCalls).toEqual(["POST /api/sessions/s1/messages"]);
+    expect(h.localCalls).toEqual(["POST /api/sessions/s1/message"]);
     expect(h.backend.docs.has("users/u/machines/m/results/c1")).toBe(true);
     // No list of the commands collection - the listener already had it.
     expect(h.requests.some((r) => r.startsWith("GET ") && r.endsWith("/commands"))).toBe(false);
@@ -338,7 +338,7 @@ describe("RemoteBridge with a push listener", () => {
     const h = bridgeHarness();
     await h.supervise();
     const l = h.listener();
-    l.commands = [{ id: "c1", data: { method: "GET", path: "/api/roster", body: "", at: 1 } }];
+    l.commands = [{ id: "c1", data: { method: "GET", path: "/api/projects", body: "", at: 1 } }];
     l.onChange("commands");
     await flush(); await flush();
     l.onChange("commands");
@@ -346,7 +346,7 @@ describe("RemoteBridge with a push listener", () => {
     await h.supervise();
     await h.tick();
     await flush(); await flush();
-    expect(h.localCalls.filter((c) => c === "GET /api/roster")).toHaveLength(1);
+    expect(h.localCalls.filter((c) => c === "GET /api/projects")).toHaveLength(1);
   });
 
   it("reads presence from the listener for free, on every pass", async () => {

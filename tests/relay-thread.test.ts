@@ -91,7 +91,7 @@ describe("a phone asking for a long thread", () => {
     const { client, writes, removed } = fakeClient();
     await runPendingCommands(client, "u", "m", [row], async () => (
       { status: 200, contentType: "application/json", text: JSON.stringify({ blob: "q".repeat(1_200_000) }) }
-    ), [{ id: "c2", data: { method: "GET", path: "/api/sessions/s1/changes", body: "" } }]);
+    ), [{ id: "c2", data: { method: "GET", path: "/api/sessions/s1/plan", body: "" } }]);
 
     expect(writes.get("users/u/machines/m/results/c2")!.status).toBe(413);
     expect(removed).toContain("users/u/machines/m/commands/c2");
