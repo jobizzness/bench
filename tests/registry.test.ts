@@ -2723,3 +2723,89 @@ describe("a file changed by a shell command during a turn", () => {
     expect(edits.filter((e) => e.path.endsWith("README.md"))).toHaveLength(1);
   });
 });
+
+/** Finishes a turn only once the file `release-N` appears, so a test can act
+ * while the turn is still running. */
+const HELD_CLI = `#!/usr/bin/env node
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+process.stdout.write(JSON.stringify({ type: "system", subtype: "init" }) + "\\n");
+let carry = "";
+let turns = 0;
+process.stdin.on("data", (chunk) => {
+  carry += chunk.toString();
+  const lines = carry.split("\\n");
+  carry = lines.pop();
+  for (const line of lines) {
+    if (line.trim() === "") continue;
+    const release = join(process.env.BENCH_REPORTS_DIR, "release-" + ++turns);
+    const wait = setInterval(() => {
+      if (!existsSync(release)) return;
+      clearInterval(wait);
+      process.stdout.write(JSON.stringify({
+        type: "result", subtype: "success", is_error: false, session_id: "s", result: "done",
+      }) + "\\n");
+    }, 10);
+  }
+});
+`;
+
+describe.each([
+  ["a local message", (registry: SessionRegistry, id: string) => { registry.send(id, "also this"); }],
+  ["a peer message", (registry: SessionRegistry, id: string) => {
+    expect(registry.sendFromPeer(id, "also this", { id: "tab-x", label: "api", machine: { id: "lap", name: "Laptop" } }, "m1")).toBe("sent");
+  }],
+])("%s that arrives mid-turn (#240)", (_name, deliver) => {
+  async function running() {
+    const { project, registry } = await setupForCreate(HELD_CLI);
+    const id = await registry.create({ project, label: "solo", model: "opus" });
+    await registry.setBroadcast(id, true);
+    registry.send(id, "the real job");
+    const entry = (registry as any).entries.get(id);
+    await entry.turnBaseline;
+    const release = (turn: number) => writeFileSync(join(entry.reportsDir, `release-${turn}`), "");
+    return { registry, id, entry, release, retry: () => (registry as any).retryPrompts.get(id) };
+  }
+
+  it("leaves the running turn's edit list alone", async () => {
+    const { registry, id, entry } = await running();
+    entry.session.emit("edit", { tool: "Edit", path: `${entry.worktree}/src/a.ts` });
+    deliver(registry, id);
+    expect((await registry.turnCheck(id))!.edited).toEqual([`${entry.worktree}/src/a.ts`]);
+    registry.stop(id);
+  });
+
+  it("leaves the running turn's scan baseline alone", async () => {
+    const { registry, id, entry } = await running();
+    // Changed by a script before the message: only the old baseline sees it.
+    writeFileSync(join(entry.worktree, "README.md"), "changed by sed\n");
+    const baseline = entry.turnBaseline;
+    deliver(registry, id);
+    expect(entry.turnBaseline).toBe(baseline);
+    expect((await registry.turnCheck(id))!.edited).toContain(join(entry.worktree, "README.md"));
+    registry.stop(id);
+  });
+
+  it("leaves the running turn's retry prompt alone", async () => {
+    const { registry, id, retry } = await running();
+    const before = retry();
+    expect(before.text).toContain("the real job");
+    deliver(registry, id);
+    expect(retry()).toBe(before);
+    registry.stop(id);
+  });
+
+  it("starts its own turn with a fresh edit list and baseline", async () => {
+    const { registry, id, entry, release } = await running();
+    entry.session.emit("edit", { tool: "Edit", path: `${entry.worktree}/src/a.ts` });
+    writeFileSync(join(entry.worktree, "README.md"), "changed by the first turn\n");
+    const first = entry.turnBaseline;
+    deliver(registry, id);
+    release(1);
+    await waitFor(() => (entry.turnBaseline !== first ? true : null), "the queued turn's baseline");
+    expect((await registry.turnCheck(id))!.edited).toEqual([]);
+    release(2);
+    await waitFor(() => (rowOf(registry, id).status !== "working" ? true : null), "the queued turn");
+    registry.stop(id);
+  });
+});
