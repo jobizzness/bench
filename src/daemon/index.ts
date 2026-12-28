@@ -140,6 +140,7 @@ const remote = new RemoteController({
 });
 
 const peers = new PeerLink({
+  home: config.home,
   account: () => {
     const { machineId } = remote.state();
     return account && machineId ? { ...account, machineId } : null;

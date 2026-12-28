@@ -57,7 +57,7 @@ export function sendCommand(
       unsubscribe();
       void deleteDoc(resultRef).catch(() => {
         // Nothing the caller needs to know - an orphaned result is cleaned
-        // up defensively by `bench remote off`, and by the next `wipe()`.
+        // up by the daemon after a few minutes, and by `bench remote off`.
       });
       resolve({ status: Number(data.status), contentType: String(data.contentType), text: decode(data.body) });
     }, (error) => { clearTimeout(deadline); unsubscribe(); reject(error); });

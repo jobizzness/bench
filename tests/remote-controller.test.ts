@@ -519,3 +519,50 @@ describe("publishing power targets (#215)", () => {
     expect(some.count()).toBe(0);
   });
 });
+
+describe("turning remote off (#241)", () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("leaves no document under the machine, with a power target and a command still running", async () => {
+    const backend = fakeBackend();
+    let answer!: () => void;
+    const held = new Promise<void>((r) => { answer = r; });
+    let running = false;
+    const power = {
+      enabled: true,
+      list: () => [{ name: "workstation", state: "off" }] as never,
+      onChange: () => () => {},
+    };
+    let tick!: () => void;
+    const remote = controller(await home(), backend.fetchImpl, {
+      power,
+      listBroadcast: () => [],
+      callLocal: async () => { running = true; await held; return { status: 200, contentType: "application/json", text: "{}" }; },
+      bridgeOpts: {
+        setIntervalImpl: ((fn: () => void) => { tick ??= fn; return { unref: () => {} }; }) as never,
+        clearIntervalImpl: (() => {}) as never,
+      },
+    });
+    const { machineId } = await remote.connect("rt-0", "u1");
+    const base = `users/u1/machines/${machineId}`;
+    for (const path of ["presence/state", "results/r1", "mirror/roster", "notify/n1"]) {
+      backend.docs.set(`${base}/${path}`, { fields: {} });
+    }
+    backend.docs.set(`${base}/commands/c1`, { fields: {
+      method: { stringValue: "POST" }, path: { stringValue: "/api/power/workstation/start" },
+      body: { stringValue: "" }, at: { integerValue: String(Date.now()) },
+    } });
+    backend.docs.set(`${base}/presence/state`, { fields: { viewers: { mapValue: { fields: { phone: { mapValue: { fields: {
+      at: { integerValue: String(Date.now()) }, watching: { stringValue: "" },
+    } } } } } } } });
+    tick();
+    await vi.waitFor(() => expect(running).toBe(true));
+    expect(backend.docs.has(`${base}/power/state`)).toBe(true);
+
+    await remote.disconnect();
+    answer();
+    await new Promise((r) => setTimeout(r, 30));
+
+    expect([...backend.docs.keys()].filter((k) => k.startsWith(base))).toEqual([]);
+  });
+});

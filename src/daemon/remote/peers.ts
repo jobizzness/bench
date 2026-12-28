@@ -8,6 +8,7 @@ import type { PeerMachine, PeerTab } from "../../shared/peers.js";
 import type { FirestoreClient } from "./firestore-rest.js";
 import { commandsPath, resultPath } from "./command-runner.js";
 import { MACHINE_STALE_MS } from "./machine.js";
+import { PeerLog } from "./peer-log.js";
 
 /**
  * Specialists on the developer's different machines messaging each other
@@ -29,7 +30,8 @@ export const PEER_TEXT_MAX_BYTES = 16 * 1024;
 /** Most messages one tab takes from other machines in an hour. Two agents
  * thanking each other is a loop that spends money until something stops it. */
 export const PEER_MESSAGES_PER_HOUR = 30;
-const HOUR_MS = 60 * 60_000;
+/** And most that one machine may send here in an hour, over all the tabs. */
+export const PEER_MESSAGES_PER_MACHINE_HOUR = 60;
 
 /** An id that ends up inside a Firestore path, so it must stay one segment. */
 const ID = /^[\w-]{1,64}$/;
@@ -70,6 +72,8 @@ export interface PeerRegistry {
 }
 
 export interface PeerLinkOptions {
+  /** Bench's home, where the hour's messages are noted - see `PeerLog`. */
+  home: string;
   /** The signed-in account and this machine's id in it. Null with remote off. */
   account: () => { client: FirestoreClient; uid: string; machineId: string } | null;
   /** The developer's switch on this machine - see `peerMessages`. */
@@ -92,12 +96,13 @@ type Machine = { id: string; name: string; lastSeen: number };
 export class PeerLink {
   private readonly now: () => number;
   private readonly sleep: (ms: number) => Promise<void>;
-  /** When each tab here was last sent something from another machine. */
-  private readonly received = new Map<string, number[]>();
+  /** What other machines got through here in the last hour. */
+  private readonly received: PeerLog;
 
   constructor(private readonly opts: PeerLinkOptions) {
     this.now = opts.now ?? Date.now;
     this.sleep = opts.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    this.received = new PeerLog(opts.home, this.now);
   }
 
   // ---- This machine's own specialists, asking to reach another machine ----
@@ -170,9 +175,18 @@ export class PeerLink {
     if (!doc) throw new PeerRefused(403, "it does not know the machine this came from");
 
     const target = pickTab(await this.reachable(project), to);
-    const recent = (this.received.get(target.id) ?? []).filter((at) => this.now() - at < HOUR_MS);
-    if (recent.length >= PEER_MESSAGES_PER_HOUR) {
+    // No await from here to `add`, or messages arriving together all pass.
+    const recent = this.received.lastHour();
+    // A repeat is answered as one before the limits, which it does not count against.
+    if (recent.some((m) => m.tab === target.id && m.machine === machine.id && m.messageId === messageId)) {
+      return { id: target.id, label: target.label, duplicate: true };
+    }
+    if (recent.filter((m) => m.tab === target.id).length >= PEER_MESSAGES_PER_HOUR) {
       throw new PeerRefused(429, `${target.label} has had ${PEER_MESSAGES_PER_HOUR} messages from other machines this hour. `
+        + "Stop, and tell the developer.");
+    }
+    if (recent.filter((m) => m.machine === machine.id).length >= PEER_MESSAGES_PER_MACHINE_HOUR) {
+      throw new PeerRefused(429, `it has had ${PEER_MESSAGES_PER_MACHINE_HOUR} messages from that machine this hour. `
         + "Stop, and tell the developer.");
     }
 
@@ -187,7 +201,7 @@ export class PeerLink {
     }
     if (outcome === "not-running") throw new PeerRefused(409, `${target.label} is not running and cannot be brought back`);
     if (outcome === "duplicate") return { id: target.id, label: target.label, duplicate: true };
-    this.received.set(target.id, [...recent, this.now()]);
+    this.received.add({ tab: target.id, machine: machine.id, messageId });
     return { id: target.id, label: target.label };
   }
 

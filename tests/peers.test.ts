@@ -12,7 +12,7 @@ import { SessionRegistry } from "../src/daemon/registry.js";
 import { createServer } from "../src/daemon/server.js";
 import { firestoreClient } from "../src/daemon/remote/firestore-rest.js";
 import { runPendingCommands, type LocalCaller } from "../src/daemon/remote/command-runner.js";
-import { PeerLink, PEER_MESSAGES_PER_HOUR } from "../src/daemon/remote/peers.js";
+import { PeerLink, PEER_MESSAGES_PER_HOUR, PEER_MESSAGES_PER_MACHINE_HOUR, type PeerLinkOptions } from "../src/daemon/remote/peers.js";
 import { projectKeyOf, readProjectKey } from "../src/daemon/remote/project-key.js";
 import { answeredReportSeq } from "../src/daemon/answered.js";
 import { summariseThread } from "../src/daemon/thread.js";
@@ -85,13 +85,15 @@ async function machine(id: string, name: string, over: { origin?: string | null;
   await client.set(doc, { name, platform: "linux", version: "1", lastSeen: Date.now() });
 
   let now = 0;
-  const peers = new PeerLink({
+  const linkOptions: PeerLinkOptions = {
+    home,
     account: () => ({ client, uid: UID, machineId: id }),
     enabled: () => registry.getSettings().peerMessages,
     registry, projectKey: readProjectKey,
     now: () => Date.now() + now,
     tellTimeoutMs: 1_500, listTimeoutMs: 1_500, sleep: () => new Promise((r) => setTimeout(r, 15)),
-  });
+  };
+  const peers = new PeerLink(linkOptions);
   const server = createServer({ config, registry, peers });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -114,6 +116,12 @@ async function machine(id: string, name: string, over: { origin?: string | null;
   return {
     id, project, registry, peers, client, base, callLocal, row,
     advance: (ms: number) => { now += ms; },
+    /** The relay half after a restart: same home, nothing in memory. The
+     * registry's own memory is stood in for, so only what is on disk counts. */
+    restarted: () => new PeerLink({
+      ...linkOptions,
+      registry: { list: () => registry.list(), sendFromPeer: () => "sent", recordSentAway: () => {} },
+    }),
     async tab(label: string, o: { shared?: boolean; createdBy?: string } = {}) {
       const tab = await registry.create({ project, label, model: "opus", createdBy: o.createdBy });
       await registry.setBroadcast(tab, o.shared ?? true);
@@ -377,12 +385,70 @@ describe("rule 7: bounded", () => {
   });
 });
 
+describe("limits that hold across a restart and across tabs (#238)", () => {
+  const HOUR = 60 * 60_000;
+
+  it("remembers the hourly count and the message ids after a restart", async () => {
+    const tower = await machine("tow", "Tower");
+    await machine("lap", "Laptop");
+    await tower.tab("web");
+    const once = inbox("lap");
+    await tower.peers.receive(once);
+    for (let i = 1; i < PEER_MESSAGES_PER_HOUR; i++) await tower.peers.receive(inbox("lap"));
+
+    const after = tower.restarted();
+    expect(await after.receive(once)).toMatchObject({ duplicate: true });
+    await expect(after.receive(inbox("lap"))).rejects.toThrow(/this hour/);
+  }, 20_000);
+
+  it("limits one sending machine across all the tabs here, and only that one", async () => {
+    const tower = await machine("tow", "Tower");
+    await machine("lap", "Laptop");
+    await machine("desk", "Desk");
+    for (const label of ["a", "b", "c"]) await tower.tab(label);
+    for (let i = 0; i < PEER_MESSAGES_PER_MACHINE_HOUR; i++) {
+      await tower.peers.receive(inbox("lap", { to: i % 2 ? "a" : "b" }));
+    }
+    await expect(tower.peers.receive(inbox("lap", { to: "c" }))).rejects.toThrow(/60 messages from that machine/);
+    await expect(tower.restarted().receive(inbox("lap", { to: "c" }))).rejects.toThrow(/from that machine/);
+    await tower.peers.receive(inbox("desk", { to: "c" }));
+    tower.advance(HOUR + 1);
+    await tower.peers.receive(inbox("lap", { to: "c" }));
+  }, 30_000);
+});
+
+describe("a message that waited too long (#238)", () => {
+  async function relay(age: number) {
+    const tower = await machine("tow", "Tower", { serving: false });
+    await machine("lap", "Laptop");
+    const web = await tower.tab("web");
+    const base = `users/${UID}/machines/tow`;
+    await tower.client.set(`${base}/commands/c1`, {
+      method: "POST", path: "/api/peers/inbox", body: encode(inbox("lap")), at: Date.now() - age,
+    });
+    await runPendingCommands(tower.client, UID, "tow", tower.registry.list(), tower.callLocal);
+    expect(backend.docs.has(`${base}/commands/c1`)).toBe(false);
+    return { tower, web, result: backend.docs.get(`${base}/results/c1`)! };
+  }
+
+  it("is refused after two minutes, and removed", async () => {
+    const { tower, web, result } = await relay(2 * 24 * 60 * 60_000);
+    expect(result).toMatchObject({ status: 408, body: expect.stringContaining("waited too long") });
+    expect(tower.thread(web)).toEqual([]);
+    expect((await relay(2 * 60_000 + 5_000)).result.status).toBe(408);
+  });
+
+  it("is delivered inside two minutes", async () => {
+    expect((await relay(60_000)).result.status).toBe(200);
+  });
+});
+
 describe("rule 8: a relayed command cannot send onwards", () => {
   it("refuses the sending routes over the relay", async () => {
     const tower = await machine("tow", "Tower");
     const web = await tower.tab("web");
     for (const [id, method, path] of [["c1", "POST", "/api/peers/tell"], ["c2", "GET", `/api/peers/./roster?from=${web}`]]) {
-      await tower.client.set(`users/${UID}/machines/tow/commands/${id}`, { method, path, body: encode(message(web, "x", "y")), at: 1 });
+      await tower.client.set(`users/${UID}/machines/tow/commands/${id}`, { method, path, body: encode(message(web, "x", "y")), at: Date.now() });
       const result = await waitFor(() => backend.docs.get(`users/${UID}/machines/tow/results/${id}`) ?? null, "the refusal");
       expect(result).toMatchObject({ status: 403, body: expect.stringContaining("only a program on this machine") });
     }
