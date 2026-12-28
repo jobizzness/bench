@@ -714,7 +714,6 @@ describe("the relay runs only what a remote cockpit sends (#235)", () => {
     ["POST", "/api/sessions/open/stop"],
     ["POST", "/api/sessions/open/close"],
     ["POST", "/api/sessions/open/clear"],
-    ["POST", "/api/sessions/open/broadcast"],
     ["POST", "/api/sessions/open/label"],
     ["POST", "/api/sessions/open/model"],
     ["POST", "/api/sessions/open/reasoning-effort"],
@@ -790,5 +789,32 @@ describe("a relayed body cannot name an unshared specialist (#242)", () => {
   it("answers a refusal as text, which is what a phone reads", async () => {
     const { text } = await relayBody(share, { seq: 1, to: ["secret"] });
     expect(JSON.parse(text as string)).toEqual({ error: "this specialist is not broadcast" });
+  });
+});
+
+describe("a relayed command cannot reach past a shared tab to its opener or children (#250)", () => {
+  const message = "/api/sessions/open/message";
+  const toggle = "/api/sessions/open/broadcast";
+
+  // Shared or not: the cockpit never says who a message is from.
+  for (const from of ["secret", "open", "", null]) {
+    it(`refuses a message carrying from=${JSON.stringify(from)}, rather than passing it on as the developer's`, async () => {
+      expect(await relayBody(message, { text: "do this", from })).toMatchObject({ ran: [], status: 403 });
+    });
+  }
+
+  it("runs the cockpit's message", async () => {
+    const body = { text: "hi", messageId: "1" };
+    expect((await relayBody(message, body)).ran).toEqual([body]);
+  });
+
+  for (const body of [{ broadcast: true }, { broadcast: "false" }, {}, null]) {
+    it(`refuses the share toggle with ${JSON.stringify(body)}`, async () => {
+      expect(await relayBody(toggle, body)).toMatchObject({ ran: [], status: 403 });
+    });
+  }
+
+  it("lets sharing be turned off", async () => {
+    expect((await relayBody(toggle, { broadcast: false })).ran).toEqual([{ broadcast: false }]);
   });
 });
