@@ -3,6 +3,7 @@ import { fakeFirestore } from "./helpers/fake-firestore.js";
 import { firestoreClient } from "../src/daemon/remote/firestore-rest.js";
 import { RemoteBridge, type RemoteBridgeOptions } from "../src/daemon/remote/bridge.js";
 import { WriteBudget } from "../src/daemon/remote/write-budget.js";
+import { runPendingCommands } from "../src/daemon/remote/command-runner.js";
 import { encode, decode } from "../src/shared/remote-codec.js";
 import type { RosterRow } from "../src/shared/types.js";
 
@@ -500,13 +501,13 @@ describe("a command that waited too long (#238)", () => {
     h.bridge.start();
     await h.setCommand("old", "GET", "/api/settings", undefined);
     h.advance(2 * 60_000);
-    await h.setCommand("recent", "GET", "/api/models", undefined);
+    await h.setCommand("recent", "GET", "/api/projects", undefined);
     h.advance(9 * 60_000);
     await h.supervise();
     await h.tick();
 
     expect(h.localCalls.map((c) => c.path)).not.toContain("/api/settings");
-    expect(h.localCalls.map((c) => c.path)).toContain("/api/models");
+    expect(h.localCalls.map((c) => c.path)).toContain("/api/projects");
     expect(h.getResult("old")!.status).toBe(408);
     expect(decode<string>(String(h.getResult("old")!.body))).toContain("waited too long");
     expect(h.backend.docs.has(`users/${UID}/machines/${MACHINE}/commands/old`)).toBe(false);
@@ -618,4 +619,133 @@ describe("RemoteBridge and switching tabs", () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(h.backend.docs.has(`users/${UID}/machines/${MACHINE}/mirror/s2`)).toBe(true);
   });
+});
+
+/** One pass of the relay over one command, against a server that answers
+ * everything - so what reaches it is exactly what the relay let through. */
+async function relay(method: string, path: string, age = 0) {
+  const backend = fakeFirestore();
+  const client = firestoreClient({ projectId: "p", idToken: () => "tok", fetchImpl: backend.fetchImpl });
+  const ran: string[] = [];
+  await runPendingCommands(client, UID, MACHINE, [row("open", { broadcast: true })], async (m, p) => {
+    ran.push(`${m} ${p}`);
+    return { status: 200, contentType: "application/json", text: "{}" };
+  }, [{ id: "c1", data: { method, path, body: "", at: Date.now() - age } }]);
+  const result = backend.docs.get(`users/${UID}/machines/${MACHINE}/results/c1`)!;
+  return { ran, status: result.status };
+}
+
+describe("a relayed path cannot reach an unshared specialist (#234)", () => {
+  for (const [method, path] of [
+    ["GET", "/api/sessions/secret/thread"],
+    ["GET", "/./api/sessions/secret/thread"],
+    ["GET", "/api/./sessions/secret/thread"],
+    ["GET", "/api/sessions/open/../secret/thread"],
+    ["GET", "/api/sessions/open/%2e%2e/secret/thread"],
+    ["GET", "/%2e/api/sessions/secret/thread"],
+    ["GET", "\\api\\sessions\\secret\\thread"],
+    ["GET", "/api/sessions/open/..\\secret/thread"],
+    ["POST", "/./api/sessions/secret/message"],
+    ["POST", "/api/sessions/open/../secret/broadcast"],
+    ["GET", "/r/secret/1/report.html"],
+    ["GET", "/./r/secret/1/report.html"],
+    ["GET", "/r/open/../secret/1/report.html"],
+    ["GET", "/r/open/1/%2E%2E/%2E%2E/secret/1/report.html"],
+    ["GET", "/r\\secret\\1\\report.html"],
+  ] as const) {
+    it(`refuses ${method} ${path}`, async () => {
+      expect(await relay(method, path)).toEqual({ ran: [], status: 403 });
+    });
+  }
+
+  it("runs the same path it checked", async () => {
+    expect((await relay("GET", "/api/sessions/secret/../open/thread")).ran).toEqual(["GET /api/sessions/open/thread"]);
+    expect((await relay("GET", "/r/open/1/report.html?theme=dark")).ran).toEqual(["GET /r/open/1/report.html?theme=dark"]);
+  });
+
+  it("gives a message from another machine two minutes, however its path is written (#238)", async () => {
+    for (const path of ["/api/peers/inbox", "/./api/peers/inbox", "/api/%2e/peers/inbox"]) {
+      expect(await relay("POST", path, 3 * 60_000)).toEqual({ ran: [], status: 408 });
+    }
+    expect((await relay("POST", "/api/sessions/open/message", 3 * 60_000)).status).toBe(200);
+  });
+
+  it("refuses the whole roster, which lists unshared specialists too", async () => {
+    expect(await relay("GET", "/api/roster")).toEqual({ ran: [], status: 403 });
+  });
+});
+
+describe("the relay runs only what a remote cockpit sends (#235)", () => {
+  for (const [method, path] of [
+    ["POST", "/api/remote/identity"],
+    ["GET", "/manifest.webmanifest"],
+    ["POST", "/api/anthropic-keys"],
+    ["POST", "/api/openrouter/keys"],
+    ["GET", "/api/anthropic-keys"],
+    ["POST", "/api/anthropic-keys/pin"],
+    ["POST", "/api/update"],
+    ["POST", "/api/update/restart"],
+    ["POST", "/api/openrouter/v1/messages"],
+    ["GET", "/api/power"],
+    ["POST", "/api/roster"],
+    ["POST", "/api/something-new"],
+    ["POST", "/api/sessions/open/something-new"],
+    ["DELETE", "/api/settings"],
+    ["POST", "/api/sessions/open/thread"],
+    ["GET", "//api/settings"],
+    ["GET", "api/settings"],
+    ["GET", "@example.com/api/settings"],
+  ] as const) {
+    it(`refuses ${method} ${path}`, async () => {
+      expect(await relay(method, path)).toEqual({ ran: [], status: 403 });
+    });
+  }
+
+  for (const [method, path] of [
+    ["GET", "/api/sessions/open/thread"],
+    ["GET", "/api/sessions/open/plan"],
+    ["GET", "/api/sessions/open/report/3"],
+    ["GET", "/api/sessions/open/refs?n=1,2"],
+    ["GET", "/api/sessions/open/github"],
+    ["POST", "/api/sessions/open/message"],
+    ["POST", "/api/sessions/open/answer"],
+    ["POST", "/api/sessions/open/dispatch"],
+    ["POST", "/api/sessions/open/decline"],
+    ["POST", "/api/sessions/open/stop"],
+    ["POST", "/api/sessions/open/close"],
+    ["POST", "/api/sessions/open/clear"],
+    ["POST", "/api/sessions/open/broadcast"],
+    ["POST", "/api/sessions/open/label"],
+    ["POST", "/api/sessions/open/model"],
+    ["POST", "/api/sessions/open/reasoning-effort"],
+    ["POST", "/api/sessions/open/role"],
+    ["POST", "/api/sessions/open/review"],
+    ["POST", "/api/sessions/open/share"],
+    ["GET", "/r/open/1/report.html?theme=dark"],
+    ["GET", "/r/open/1/reply.html?theme=dark"],
+    ["POST", "/api/sessions"],
+    ["GET", "/api/projects"],
+    ["GET", "/api/settings"],
+    ["POST", "/api/settings"],
+    ["GET", "/api/addresses"],
+    ["GET", "/api/headroom"],
+    ["GET", "/api/usage"],
+    ["GET", "/api/spend?project=%2Fp"],
+    ["GET", "/api/turn-shape"],
+    ["GET", "/api/openrouter/keys"],
+    ["GET", "/api/openrouter/usage"],
+    ["GET", "/api/openrouter/models"],
+    ["GET", "/api/antigravity/models"],
+    ["POST", "/api/editor/target"],
+    ["GET", "/api/remote"],
+    ["DELETE", "/api/remote"],
+    ["POST", "/api/remote/machine"],
+    ["POST", "/api/power/workstation/start"],
+    ["GET", "/api/peers/tabs?project=github.com%2Fa%2Fb"],
+    ["POST", "/api/peers/inbox"],
+  ] as const) {
+    it(`runs ${method} ${path}`, async () => {
+      expect(await relay(method, path)).toEqual({ ran: [`${method} ${path}`], status: 200 });
+    });
+  }
 });
