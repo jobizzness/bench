@@ -171,19 +171,30 @@ function refused(error: string): ResultDoc {
 }
 
 /**
- * The specialists two routes name in their body rather than their path (#242):
- * who a report is shared with, and who opened a new tab - which is where its
- * answers go. The body to run, or null when it may not be.
+ * What a permitted route may not say in its body: a path names one specialist,
+ * and these reach others (#242, #250). Answers the body to run, or why not.
  */
-function onlyShared(pathname: string, body: unknown, broadcast: ReadonlySet<string>): { body: unknown } | null {
-  const fields = (body ?? {}) as { to?: unknown; createdBy?: unknown };
+function checkBody(
+  pathname: string, body: unknown, broadcast: ReadonlySet<string>,
+): { body: unknown } | { error: string } {
+  const fields = (body ?? {}) as { to?: unknown; createdBy?: unknown; from?: unknown; broadcast?: unknown };
+  const unshared = { error: "this specialist is not broadcast" };
+  // Who opened a new tab is where its answers go.
   if (pathname === "/api/sessions" && typeof fields.createdBy === "string") {
-    return broadcast.has(fields.createdBy) ? { body } : null;
+    return broadcast.has(fields.createdBy) ? { body } : unshared;
   }
   if (SHARE_ROUTE.test(pathname) && Array.isArray(fields.to) && fields.to.length > 0) {
     // Read as the route reads them, so what is checked is what is sent to.
     const to = fields.to.map(String).filter((id) => broadcast.has(id));
-    return to.length > 0 ? { body: { ...fields, to } } : null;
+    return to.length > 0 ? { body: { ...fields, to } } : unshared;
+  }
+  // Refused, not stripped: without `from` the text would count as the developer's.
+  if (MESSAGE_ROUTE.test(pathname) && fields.from !== undefined) {
+    return { error: "a remote cockpit may not say who a message is from" };
+  }
+  // Turning sharing on also shares the tabs this one opened.
+  if (BROADCAST_ROUTE.test(pathname) && fields.broadcast !== false) {
+    return { error: "a remote cockpit may only turn sharing off" };
   }
   return { body };
 }
@@ -202,11 +213,11 @@ async function run(
   } catch {
     return { status: 400, contentType: "application/json", body: encode(JSON.stringify({ error: "the command body was not valid" })) };
   }
-  const allowed = onlyShared(pathname, body, broadcast);
-  if (allowed === null) return refused("this specialist is not broadcast");
+  const checked = checkBody(pathname, body, broadcast);
+  if ("error" in checked) return refused(checked.error);
   let answer: Awaited<ReturnType<LocalCaller>>;
   try {
-    answer = await callLocal(method, pathname + search, allowed.body);
+    answer = await callLocal(method, pathname + search, checked.body);
   } catch (error) {
     return {
       status: 502,
@@ -228,6 +239,8 @@ async function run(
 
 const THREAD_ROUTE = /^\/api\/sessions\/[^/]+\/thread$/;
 const SHARE_ROUTE = /^\/api\/sessions\/[^/]+\/share$/;
+const MESSAGE_ROUTE = /^\/api\/sessions\/[^/]+\/message$/;
+const BROADCAST_ROUTE = /^\/api\/sessions\/[^/]+\/broadcast$/;
 
 /** Under Firestore's 1,048,487-byte field limit, with room for the rest of
  * the document. */
