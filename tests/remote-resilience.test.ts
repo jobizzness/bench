@@ -36,7 +36,7 @@ const rows = [{ id: "s1", broadcast: true }, { id: "s2", broadcast: true }] as u
 describe("a command the daemon cannot run", () => {
   it("answers 502 when the local call throws, instead of leaving the command to be retried forever", async () => {
     const h = harness();
-    await h.client.set(`${BASE}/commands/c1`, { method: "GET", path: "/api/roster", body: "", at: 1 });
+    await h.client.set(`${BASE}/commands/c1`, { method: "GET", path: "/api/roster", body: "", at: Date.now() });
     const writes = await runPendingCommands(h.client, UID, MACHINE, rows, async () => { throw new Error("socket hang up"); });
 
     expect(writes).toBe(1);
@@ -48,7 +48,7 @@ describe("a command the daemon cannot run", () => {
 
   it("answers 400 for a body that will not parse, without calling the local server", async () => {
     const h = harness();
-    await h.client.set(`${BASE}/commands/c1`, { method: "POST", path: "/api/roster", body: "{not json", at: 1 });
+    await h.client.set(`${BASE}/commands/c1`, { method: "POST", path: "/api/roster", body: "{not json", at: Date.now() });
     let called = false;
     await runPendingCommands(h.client, UID, MACHINE, rows, async () => { called = true; return { status: 200, contentType: "", text: "" }; });
 
@@ -59,8 +59,8 @@ describe("a command the daemon cannot run", () => {
 
   it("still answers the other commands when one result cannot be written, and reports what it did write", async () => {
     const h = harness();
-    await h.client.set(`${BASE}/commands/good`, { method: "GET", path: "/api/roster", body: "", at: 1 });
-    await h.client.set(`${BASE}/commands/bad`, { method: "GET", path: "/api/roster", body: "", at: 1 });
+    await h.client.set(`${BASE}/commands/good`, { method: "GET", path: "/api/roster", body: "", at: Date.now() });
+    await h.client.set(`${BASE}/commands/bad`, { method: "GET", path: "/api/roster", body: "", at: Date.now() });
     h.setRefuse((url, method) => (method === "PATCH" && url.endsWith("/results/bad") ? 500 : null));
 
     const ok = async () => ({ status: 200, contentType: "application/json", text: "{}" });

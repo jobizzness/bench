@@ -31,6 +31,30 @@ export function resultPath(uid: string, machineId: string, id: string): string {
   return `users/${uid}/machines/${machineId}/results/${id}`;
 }
 
+/** How old a command may be and still run (#238): a daemon that was not
+ * listening must not carry it out hours later. A message from another machine
+ * is given up on after 20 seconds, so it gets little; the rest get longer
+ * because a phone's clock may be off. */
+export const PEER_COMMAND_MAX_AGE_MS = 2 * 60_000;
+export const COMMAND_MAX_AGE_MS = 10 * 60_000;
+
+/** An error answer to show for a command that was not run, or null. One that
+ * does not say when it was sent counts as too old. */
+function expired(data: Record<string, unknown>, path: string, now: number): ResultDoc | null {
+  const limit = path.startsWith("/api/peers/inbox") ? PEER_COMMAND_MAX_AGE_MS : COMMAND_MAX_AGE_MS;
+  if (now - Number(data.at) <= limit) return null;
+  const error = `this waited too long to be run (over ${limit / 60_000} minutes), so it was not. `
+    + "Send it again; if this keeps happening, check the sending device's clock.";
+  return { status: 408, contentType: "application/json", body: encode(JSON.stringify({ error })) };
+}
+
+export interface RunnerHooks {
+  now?: () => number;
+  /** Carries out the writing of one result, so the caller can wait for it,
+   * note it, or drop it once remote is off. */
+  writeResult?: (path: string, write: () => Promise<void>) => Promise<void>;
+}
+
 /** What runs a command once it has been let through: the daemon's own HTTP
  * server, on loopback, with its own token - never the registry directly. See
  * "Routing back through the daemon's own HTTP server" in the design. */
@@ -77,6 +101,7 @@ export async function runPendingCommands(
    * `list` read that polling has to pay for. */
   known?: Array<{ id: string; data: Record<string, unknown> }>,
   doneCommands: Map<string, number> = new Map(),
+  { now = Date.now, writeResult = (_path, write) => write() }: RunnerHooks = {},
 ): Promise<number> {
   const broadcast = new Set(broadcastRows.map((r) => r.id));
   const pending = known ?? await client.list(commandsPath(uid, machineId));
@@ -92,8 +117,11 @@ export async function runPendingCommands(
       const bodyText = typeof data.body === "string" ? data.body : "";
 
       const namedSession = sessionIdIn(path);
+      const tooOld = expired(data, path, now());
       let result: ResultDoc;
-      if (isLoopbackOnlyPath(path)) {
+      if (tooOld) {
+        result = tooOld;
+      } else if (isLoopbackOnlyPath(path)) {
         // `callLocal` reaches the server over loopback, so the server's own
         // check would let this through and the key would land in Firestore.
         result = { status: 403, contentType: "application/json", body: encode({ error: "only a program on this machine may do that" }) };
@@ -104,7 +132,9 @@ export async function runPendingCommands(
       }
 
       await Promise.all([
-        client.set(resultPath(uid, machineId, id), result as unknown as Record<string, string | number>),
+        writeResult(resultPath(uid, machineId, id), () => (
+          client.set(resultPath(uid, machineId, id), result as unknown as Record<string, string | number>)
+        )),
         client.remove(`${commandsPath(uid, machineId)}/${id}`),
       ]);
       doneCommands.set(key, Date.now());

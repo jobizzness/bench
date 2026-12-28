@@ -7,7 +7,7 @@ import {
 import { RefreshRejected, Refresher } from "./token-refresh.js";
 import { firestoreClient, type FirestoreClient } from "./firestore-rest.js";
 import {
-  MACHINE_STALE_MS, deregisterMachine, heartbeat, registerMachine, removeStaleTwins,
+  MACHINE_STALE_MS, heartbeat, registerMachine, removeMachine, removeStaleTwins,
 } from "./machine.js";
 import { RemoteBridge } from "./bridge.js";
 import { FirestoreListener } from "./firestore-listen.js";
@@ -114,6 +114,7 @@ export class RemoteController implements RemoteControllerLike {
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private powerTimer: ReturnType<typeof setTimeout> | null = null;
   private unsubscribePower: (() => void) | null = null;
+  private powerWrites: Promise<unknown> = Promise.resolve();
   private bridge: RemoteBridge | null = null;
   private resumeTimer: ReturnType<typeof setTimeout> | null = null;
   private sweepTimer: ReturnType<typeof setTimeout> | null = null;
@@ -215,27 +216,25 @@ export class RemoteController implements RemoteControllerLike {
 
   async disconnect(): Promise<RemoteState> {
     if (this.identity && this.client) {
-      try {
-        // `bench remote off` per the design: the machine's whole subtree,
-        // not only its own document. Before deregistering the machine
-        // itself, since `wipe()` addresses paths under it.
-        await this.bridge?.wipe();
-      } catch {
-        // Best-effort: what matters for the cockpit is the machine document
-        // below, since it only draws rows for machines that still have one.
-      }
-      // Once more if the first attempt fails: the identity file is about to
-      // go, and with it this daemon's only record of the id. If both fail the
-      // next sign-in on this laptop still finds the document by hostname and
-      // removes it - see `removeStaleTwins` (#213).
       const { uid, machineId } = this.identity;
       const client = this.client;
-      await deregisterMachine(client, uid, machineId)
-        .catch(() => deregisterMachine(client, uid, machineId))
+      // Everything that writes under the machine stops first, or it puts back
+      // what is about to be deleted.
+      this.stopTimers();
+      this.stopPublishingPower();
+      await Promise.all([this.bridge?.halt(), this.powerWrites]);
+      // `bench remote off` per the design: the machine's whole subtree, its
+      // own document last. Once more if the first attempt fails: the identity
+      // file is about to go, and with it this daemon's only record of the id.
+      // If both fail the document stays, and the next sign-in on this laptop
+      // finds it by hostname and removes all of it - see `removeStaleTwins`
+      // (#213).
+      await removeMachine(client, uid, machineId)
+        .catch(() => removeMachine(client, uid, machineId))
         .catch((error: unknown) => {
           // The local side of "off" still has to happen even if the network
           // does not cooperate.
-          process.stderr.write(`bench: could not remove this machine's document while turning remote off: ${String(error)}\n`);
+          process.stderr.write(`bench: could not remove this machine's documents while turning remote off: ${String(error)}\n`);
         });
     }
     this.teardown();
@@ -249,9 +248,11 @@ export class RemoteController implements RemoteControllerLike {
     if (!power?.enabled || client === null) return;
     const publish = () => {
       this.powerTimer = null;
-      void client.set(`users/${identity.uid}/machines/${identity.machineId}/power/state`, {
+      const write = client.set(`users/${identity.uid}/machines/${identity.machineId}/power/state`, {
         payload: encode(power.list()), at: Date.now(),
       }).catch(() => { /* The next change, or the next heartbeat, publishes again. */ });
+      // Resolved to nothing, or each write would keep all the ones before it.
+      this.powerWrites = Promise.all([this.powerWrites, write]).then(() => {});
     };
     const soon = () => { this.powerTimer ??= setTimeout(publish, POWER_PUBLISH_MS); };
     this.unsubscribePower = power.onChange(soon);
@@ -280,21 +281,25 @@ export class RemoteController implements RemoteControllerLike {
    * saving from a dead token, but a revocation is not "forget me", so it
    * leaves the file for a diagnostic and lets the next sign-in overwrite it). */
   private teardown(): void {
-    if (this.resumeTimer) clearTimeout(this.resumeTimer);
-    this.resumeTimer = null;
-    if (this.sweepTimer) clearTimeout(this.sweepTimer);
-    this.sweepTimer = null;
+    this.stopTimers();
     this.refresher?.stop();
     this.refresher = null;
     this.client = null;
-    if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
-    this.heartbeatTimer = null;
     this.bridge?.stop();
     this.bridge = null;
     this.stopPublishingPower();
     this.identity = null;
     this.machineName = null;
     this.opts.onClient?.(null, null);
+  }
+
+  private stopTimers(): void {
+    if (this.resumeTimer) clearTimeout(this.resumeTimer);
+    this.resumeTimer = null;
+    if (this.sweepTimer) clearTimeout(this.sweepTimer);
+    this.sweepTimer = null;
+    if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
+    this.heartbeatTimer = null;
   }
 
   private async establish(identity: RemoteIdentity): Promise<void> {
@@ -341,6 +346,7 @@ export class RemoteController implements RemoteControllerLike {
         listBroadcast: this.opts.listBroadcast,
         serveWithoutBroadcast: () => this.opts.power?.enabled === true,
         callLocal: this.opts.callLocal,
+        sweepLeftovers: true,
         ...(this.opts.pushListener ? {
           listen: (targets, onChange) => new FirestoreListener({
             projectId: this.opts.projectId,

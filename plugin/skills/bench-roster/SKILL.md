@@ -159,7 +159,8 @@ or workstation. `bench ls --all` lists them with the address to use, and
 - **No answer comes back by itself.** Ask for one if you need it: "reply to me
   with bench tell". Then end your turn; a reply arrives as your next prompt.
 - **Don't thank or acknowledge.** Reply only when you were asked something. A
-  tab takes at most 30 of these an hour, and two agents being polite is a loop.
+  tab takes at most 30 of these an hour, a machine at most 60 from any one
+  other, and two agents being polite is a loop.
 - **It cannot see your files.** Push the branch and name it, or paste the few
   lines that matter. 16 KB is the limit, and text is all it carries.
 - **A message from one starts `[from <label>, a specialist on another of the

@@ -310,7 +310,7 @@ describe("RemoteBridge with a push listener", () => {
       await h.supervise();
       expect(h.listener()?.started ?? false).toBe(serve);
       if (!serve) continue;
-      h.listener().commands = [{ id: "c1", data: { method: "POST", path: "/api/power/workstation/start", body: "", at: 1 } }];
+      h.listener().commands = [{ id: "c1", data: { method: "POST", path: "/api/power/workstation/start", body: "", at: 1_000_000 } }];
       h.listener().onChange("commands");
       await flush(); await flush();
       expect(h.localCalls).toEqual(["POST /api/power/workstation/start"]);
@@ -324,7 +324,7 @@ describe("RemoteBridge with a push listener", () => {
     expect(l.started).toBe(true);
     h.requests.length = 0;
 
-    l.commands = [{ id: "c1", data: { method: "POST", path: "/api/sessions/s1/messages", body: encode({ t: 1 }), at: 1 } }];
+    l.commands = [{ id: "c1", data: { method: "POST", path: "/api/sessions/s1/messages", body: encode({ t: 1 }), at: 1_000_000 } }];
     l.onChange("commands");
     await flush(); await flush();
 
@@ -338,7 +338,7 @@ describe("RemoteBridge with a push listener", () => {
     const h = bridgeHarness();
     await h.supervise();
     const l = h.listener();
-    l.commands = [{ id: "c1", data: { method: "GET", path: "/api/roster", body: "", at: 1 } }];
+    l.commands = [{ id: "c1", data: { method: "GET", path: "/api/roster", body: "", at: 1_000_000 } }];
     l.onChange("commands");
     await flush(); await flush();
     l.onChange("commands");

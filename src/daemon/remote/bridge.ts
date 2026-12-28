@@ -1,7 +1,8 @@
 import type { FirestoreClient } from "./firestore-rest.js";
 import { evaluatePresence, readPresence, presencePath, VIEWER_STALE_MS, type Presence } from "./presence.js";
 import type { ListenerTargetSpec, RemoteListener } from "./firestore-listen.js";
-import { commandsPath, resultPath, runPendingCommands, type LocalCaller } from "./command-runner.js";
+import { resultPath, runPendingCommands, type LocalCaller, type RunnerHooks } from "./command-runner.js";
+import { UncollectedResults } from "./uncollected-results.js";
 import { MirrorWriter, mirrorSessionPath, mirrorRosterPath } from "./mirror-writer.js";
 import { WriteBudget } from "./write-budget.js";
 import type { RosterRow } from "../../shared/types.js";
@@ -26,6 +27,9 @@ const QUOTA_PAUSE_MS = 15 * 60_000;
  * for long.
  */
 const MIRROR_GRACE_MS = 2 * 60_000;
+
+/** The longest `halt` waits for writes already on their way. */
+const HALT_WAIT_MS = 5_000;
 
 /**
  * An error worth reading. `undici` reports every network failure as the same
@@ -112,6 +116,9 @@ export interface RemoteBridgeOptions {
   /** Opens a push listener on the given targets. Absent means poll only -
    * what every test that predates the listener gets by not passing it. */
   listen?: (targets: ListenerTargetSpec[], onChange: (key: string) => void) => RemoteListener;
+  /** Also remove the results a daemon before this one left, at the cost of
+   * one read - see `UncollectedResults`. */
+  sweepLeftovers?: boolean;
   /** Where an unreachable-Firestore notice goes. Injected so a test can read
    * what was said rather than watch the process's own stderr. */
   warn?: (message: string) => void;
@@ -129,6 +136,12 @@ export class RemoteBridge {
   /** Commands this bridge has already answered - see `command-runner.ts`. */
   private readonly doneCommands = new Map<string, number>();
   private readonly mirror: MirrorWriter;
+  private readonly uncollected: UncollectedResults;
+  private leftovers: boolean;
+  /** Set by `stop`: whatever is still running must write nothing more. */
+  private stopped = false;
+  /** Writes on their way to Firestore, for `halt` to wait out. */
+  private readonly writing = new Set<Promise<unknown>>();
   private supervisorTimer: ReturnType<typeof setInterval> | null = null;
   private tickTimer: ReturnType<typeof setInterval> | null = null;
   private active = false;
@@ -170,9 +183,12 @@ export class RemoteBridge {
       idleAfterMs: opts.idleAfterMs ?? IDLE_AFTER_MS,
       budget: opts.budget ?? new WriteBudget({ now }),
       listen: opts.listen,
+      sweepLeftovers: opts.sweepLeftovers ?? false,
       warn: opts.warn ?? ((message: string) => { process.stderr.write(message); }),
     };
     this.mirror = new MirrorWriter(opts.client, opts.uid, opts.machineId, this.opts.budget, now);
+    this.uncollected = new UncollectedResults(opts.client, now);
+    this.leftovers = this.opts.sweepLeftovers;
     // A broadcast that has just turned on gets the fast cadence for its
     // first five minutes even with nobody seen yet - someone broadcasting is
     // a strong signal they are about to go look, and "idle" is not the
@@ -185,19 +201,52 @@ export class RemoteBridge {
    * call, so idling costs nothing even though the timer keeps firing. */
   start(): void {
     if (this.supervisorTimer) return;
+    this.stopped = false;
     this.supervisorTimer = this.opts.setIntervalImpl(() => { void this.supervise(); }, this.opts.viewerPollMs);
     this.supervisorTimer.unref?.();
   }
 
   stop(): void {
+    this.stopped = true;
     if (this.supervisorTimer) this.opts.clearIntervalImpl(this.supervisorTimer);
     this.supervisorTimer = null;
     this.stopTicking();
     this.stopListening();
   }
 
+  /** `stop`, then wait for what was already being written, so that what is
+   * deleted afterwards stays deleted. Commands still running are not waited
+   * for - one of them may be what is turning remote off. */
+  async halt(): Promise<void> {
+    this.stop();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      Promise.allSettled([...this.writing]),
+      new Promise((resolve) => { timer = setTimeout(resolve, HALT_WAIT_MS); }),
+    ]);
+    clearTimeout(timer);
+  }
+
+  private async track<T>(write: Promise<T>): Promise<T> {
+    this.writing.add(write);
+    try {
+      return await write;
+    } finally {
+      this.writing.delete(write);
+    }
+  }
+
+  private readonly runnerHooks: RunnerHooks = {
+    now: () => this.opts.now(),
+    writeResult: async (path, write) => {
+      if (this.stopped) return;
+      await this.track(write());
+      this.uncollected.add(path);
+    },
+  };
+
   private startListening(): void {
-    if (this.listener || !this.opts.listen) return;
+    if (this.stopped || this.listener || !this.opts.listen) return;
     const base = `users/${this.opts.uid}/machines/${this.opts.machineId}`;
     this.listener = this.opts.listen([
       { key: "presence", kind: "document", path: presencePath(this.opts.uid, this.opts.machineId) },
@@ -232,7 +281,7 @@ export class RemoteBridge {
     try {
       const writes = await runPendingCommands(
         this.opts.client, this.opts.uid, this.opts.machineId, broadcastRows, this.opts.callLocal,
-        this.listener.docs("commands"), this.doneCommands,
+        this.listener.docs("commands"), this.doneCommands, this.runnerHooks,
       );
       this.opts.budget.record(writes);
       this.noteReachable("command run");
@@ -257,6 +306,8 @@ export class RemoteBridge {
     if (this.supervising) { this.superviseAgain = true; return; }
     this.supervising = true;
     try {
+      // Ahead of the rest, which stops early when nothing is shared.
+      await this.sweepResults();
       do {
         this.superviseAgain = false;
         try {
@@ -268,6 +319,20 @@ export class RemoteBridge {
       } while (this.superviseAgain);
     } finally {
       this.supervising = false;
+    }
+  }
+
+  private async sweepResults(): Promise<void> {
+    if (this.quotaPaused()) return;
+    try {
+      if (this.leftovers) {
+        await this.uncollected.adopt(`users/${this.opts.uid}/machines/${this.opts.machineId}/results`);
+        this.leftovers = false;
+      }
+      await this.uncollected.sweep();
+      this.noteReachable("result cleanup");
+    } catch (error) {
+      this.noteUnreachable("result cleanup", error);
     }
   }
 
@@ -332,7 +397,7 @@ export class RemoteBridge {
   }
 
   private startTicking(): void {
-    if (this.tickTimer) return;
+    if (this.stopped || this.tickTimer) return;
     this.tickTimer = this.opts.setIntervalImpl(() => { void this.tick(); }, this.opts.tickMs);
     this.tickTimer.unref?.();
   }
@@ -378,7 +443,7 @@ export class RemoteBridge {
       try {
         const commandWrites = await runPendingCommands(
           this.opts.client, this.opts.uid, this.opts.machineId, broadcastRows, this.opts.callLocal,
-          undefined, this.doneCommands,
+          undefined, this.doneCommands, this.runnerHooks,
         );
         this.opts.budget.record(commandWrites);
         this.noteReachable("command run");
@@ -388,7 +453,8 @@ export class RemoteBridge {
       }
     }
 
-    await this.mirror.sync(broadcastRows, this.watching, this.opts.callLocal);
+    if (this.stopped) return;
+    await this.track(this.mirror.sync(broadcastRows, this.watching, this.opts.callLocal));
   }
 
   /**
@@ -418,27 +484,6 @@ export class RemoteBridge {
   private noteReachable(what: string): void {
     if (!this.unreachable.delete(what)) return;
     this.opts.warn(`bench: remote ${what} succeeded again\n`);
-  }
-
-  /**
-   * `bench remote off` - empty this machine's whole subtree. Defensive
-   * rather than load-bearing: presence already keeps these collections small
-   * and short-lived, so in the common case there is nothing here to delete.
-   * It matters on the path where remote goes off with a viewer mid-session,
-   * or a command in flight.
-   */
-  async wipe(): Promise<void> {
-    await this.opts.client.remove(presencePath(this.opts.uid, this.opts.machineId));
-    for (const path of [
-      commandsPath(this.opts.uid, this.opts.machineId),
-      `users/${this.opts.uid}/machines/${this.opts.machineId}/results`,
-      `users/${this.opts.uid}/machines/${this.opts.machineId}/mirror`,
-    ]) {
-      // In parallel: `bench remote off` waits on this, and one round trip per
-      // leftover document, one after another, is what made it slow.
-      const docs = await this.opts.client.list(path);
-      await Promise.all(docs.map(({ id }) => this.opts.client.remove(`${path}/${id}`)));
-    }
   }
 }
 

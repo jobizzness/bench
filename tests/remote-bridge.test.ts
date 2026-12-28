@@ -492,20 +492,72 @@ describe("RemoteBridge when Firestore is unreachable", () => {
   });
 });
 
-describe("RemoteBridge.wipe", () => {
-  it("empties commands, results, presence and mirror", async () => {
+describe("a command that waited too long (#238)", () => {
+  it("is removed and answered with an error, not run, after ten minutes", async () => {
     const h = harness();
     h.setRows([row("s1", { broadcast: true })]);
-    h.setViewer("dev1", "s1");
+    h.setViewer("dev1", null, 1_000_000 + 11 * 60_000);
+    h.bridge.start();
+    await h.setCommand("old", "GET", "/api/settings", undefined);
+    h.advance(2 * 60_000);
+    await h.setCommand("recent", "GET", "/api/models", undefined);
+    h.advance(9 * 60_000);
+    await h.supervise();
+    await h.tick();
+
+    expect(h.localCalls.map((c) => c.path)).not.toContain("/api/settings");
+    expect(h.localCalls.map((c) => c.path)).toContain("/api/models");
+    expect(h.getResult("old")!.status).toBe(408);
+    expect(decode<string>(String(h.getResult("old")!.body))).toContain("waited too long");
+    expect(h.backend.docs.has(`users/${UID}/machines/${MACHINE}/commands/old`)).toBe(false);
+  });
+});
+
+describe("an answer nobody collected (#241)", () => {
+  async function answered(overrides: Partial<RemoteBridgeOptions> = {}) {
+    const h = harness(overrides);
+    h.setRows([row("s1", { broadcast: true })]);
+    h.setViewer("dev1", null);
     h.bridge.start();
     await h.setCommand("c1", "GET", "/api/settings", undefined);
     await h.supervise();
     await h.tick();
+    expect(h.getResult("c1")).toBeDefined();
+    return h;
+  }
 
-    await h.bridge.wipe();
+  it("is removed after five minutes, even with nothing shared any more", async () => {
+    const h = await answered();
+    h.advance(4 * 60_000);
+    await h.supervise();
+    expect(h.getResult("c1")).toBeDefined();
 
-    const remaining = [...h.backend.docs.keys()].filter((k) => k.startsWith(`users/${UID}/machines/${MACHINE}/`));
-    expect(remaining).toEqual([]);
+    h.setRows([]);
+    h.advance(61_000);
+    await h.supervise();
+    expect(h.getResult("c1")).toBeUndefined();
+  });
+
+  it("is tried again when the delete fails", async () => {
+    const h = await answered();
+    h.advance(5 * 60_000 + 1);
+    h.setUnreachable("fetch failed");
+    await h.supervise();
+    h.setUnreachable(null);
+    await h.supervise();
+    expect(h.getResult("c1")).toBeUndefined();
+  });
+
+  it("includes one a daemon before this one left behind", async () => {
+    const h = harness({ sweepLeftovers: true });
+    const left = `users/${UID}/machines/${MACHINE}/results/left`;
+    h.backend.docs.set(left, { status: 200, contentType: "application/json", body: "" });
+    h.bridge.start();
+    await h.supervise();
+    expect(h.backend.docs.has(left)).toBe(true);
+    h.advance(5 * 60_000 + 1);
+    await h.supervise();
+    expect(h.backend.docs.has(left)).toBe(false);
   });
 });
 
