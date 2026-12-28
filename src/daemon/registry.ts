@@ -36,7 +36,7 @@ import { catalogue, geminiContextWindow, isOpenRouterModel, settledCostOfTurn, t
 import { antigravityModelOf, isModelId, modelLabel } from "../shared/models.js";
 import { antigravityContextWindow, recoverAntigravityContext } from "./antigravity-models.js";
 import type { AttachmentRef, EditEvent, FileRef, MessageSender, RosterRow, SessionStatus, Spend, StoredAttachment } from "../shared/types.js";
-import { BENCH, DEVELOPER, promptHeader } from "../shared/sender.js";
+import { BENCH, DEVELOPER, promptHeader, fromAnotherMachine, quoteLines } from "../shared/sender.js";
 import { costOfTurn, type Price, type TurnShape } from "../shared/cost.js";
 import { costFrom, shapeFrom } from "./stream-codec.js";
 import type { FileTouch, ResultEvent } from "./stream-codec.js";
@@ -1753,6 +1753,28 @@ export class SessionRegistry extends EventEmitter implements SessionRegistryLike
     return false;
   }
 
+  /**
+   * A message from a specialist on another of the developer's machines
+   * (#231). Who may send one is `PeerLink`'s to decide; what one may do to a
+   * tab here is decided in this method and in `deliver()`.
+   */
+  sendFromPeer(
+    id: string, text: string, from: { id: string; label: string; machine: { id: string; name: string } }, messageId: string,
+  ): "sent" | "duplicate" | "not-shared" | "undispatched" | "not-running" {
+    const entry = this.entries.get(id);
+    if (!entry || !entry.row.broadcast) return "not-shared";
+    // Its first message is the developer's to release, and a second sender
+    // must neither overwrite that brief nor start the tab ahead of it.
+    if (entry.pendingDispatch !== null || (entry.createdBy !== null && !entry.dispatched)) return "undispatched";
+    const state = this.get(id);
+    if (!state || (!state.alive && !state.revivable)) return "not-running";
+    if (this.isDuplicateMessage(id, `${from.machine.id}/${messageId}`)) return "duplicate";
+    this.deliver(id, entry, text, [], {
+      kind: "specialist", id: `${from.machine.id}/${from.id}`, label: from.label, machine: from.machine,
+    });
+    return "sent";
+  }
+
   /** What the end-of-turn check needs (gates/report-check.ts): this turn's
    * artifact directory and the work files it changed. Null when there is no
    * live turn to speak of. */
@@ -1831,6 +1853,13 @@ export class SessionRegistry extends EventEmitter implements SessionRegistryLike
     void appendEntry(sender.threadPath, {
       kind: "sent", body: text, to: { id: toId, label: target.row.label },
     }).then(() => this.emit("roster"));
+  }
+
+  /** The same, for a tab on another machine, which is not on this roster. */
+  recordSentAway(fromId: string, to: { id: string; label: string }, text: string): void {
+    const sender = this.entries.get(fromId);
+    if (!sender) return;
+    void appendEntry(sender.threadPath, { kind: "sent", body: text, to }).then(() => this.emit("roster"));
   }
 
   /** True, and remembered, the first time this id is seen for this session;
@@ -1913,6 +1942,7 @@ export class SessionRegistry extends EventEmitter implements SessionRegistryLike
     // these are the developer's words or its opener's - and notes it was
     // sent while idle ride along rather than each costing it a turn.
     const opener = this.openerOf(entry);
+    const away = fromAnotherMachine(sender);
     const notes = entry.pendingNotes ?? [];
     entry.pendingNotes = [];
     let promptText = [
@@ -1921,7 +1951,7 @@ export class SessionRegistry extends EventEmitter implements SessionRegistryLike
         opener,
         openedSender: sender.kind === "specialist" && this.entries.get(sender.id)?.createdBy === id,
       }),
-      text,
+      away ? quoteLines(text) : text,
       ...(files && files.note !== "" ? ["", files.note] : []),
     ].join("\n");
     if (entry.threadSummary) {
@@ -1939,8 +1969,12 @@ export class SessionRegistry extends EventEmitter implements SessionRegistryLike
         ? { images: images.map(({ name, mediaType }) => ({ name, mediaType })) }
         : {}),
     });
-    entry.turnFrom = sender;
-    entry.lastReply = undefined;
+    // A message from another machine that lands mid-turn waits its turn, so
+    // it must not redirect the answer the turn in flight owes its opener.
+    if (!(away && entry.row.status === "working")) {
+      entry.turnFrom = sender;
+      entry.lastReply = undefined;
+    }
     entry.turnEdits = [];
     this.startTurnScan(id, entry);
 
@@ -1958,8 +1992,9 @@ export class SessionRegistry extends EventEmitter implements SessionRegistryLike
       }
     }
     // Prompting a specialist is how a decision gets answered, so whatever
-    // was on the table is answered now.
-    entry.row.answeredReportSeq = entry.row.latestReportSeq;
+    // was on the table is answered now - unless it came from another machine,
+    // which cannot answer for the developer (see answered.ts).
+    if (!away) entry.row.answeredReportSeq = entry.row.latestReportSeq;
     // The trail describes the turn in flight, so it starts empty.
     entry.row.activity = [];
     this.retryPrompts.set(id, { text: promptText, images });

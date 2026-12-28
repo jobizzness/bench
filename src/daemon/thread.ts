@@ -1,7 +1,7 @@
 import { appendFile, readFile, mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { ThreadEntry, ThreadEntryInput } from "../shared/types.js";
-import { senderOf } from "../shared/sender.js";
+import { fromAnotherMachine, senderName, senderOf } from "../shared/sender.js";
 
 /**
  * One JSON object per line. Sequence numbers are assigned at read time from
@@ -83,8 +83,10 @@ export function summariseThread(entries: ThreadEntry[]): string {
 
     if (entry.kind === "user") {
       const sender = senderOf(entry);
-      const who = sender.kind === "developer" ? "Developer" : sender.kind === "bench" ? "Bench" : `${sender.label} (another specialist)`;
-      lines.push(`- ${who}: ${body}`);
+      const who = sender.kind === "developer" ? "Developer" : sender.kind === "bench" ? "Bench" : `${senderName(sender)} (another specialist)`;
+      // On one line when it came from another machine, so its text cannot
+      // add a line that reads as the developer's.
+      lines.push(`- ${who}: ${fromAnotherMachine(sender) ? body.replace(/[\s\u0085]+/g, " ") : body}`);
     } else if (entry.kind === "sent" && entry.to) {
       lines.push(`- You told ${entry.to.label}: ${body}`);
     } else if (entry.kind === "note" && entry.to) {

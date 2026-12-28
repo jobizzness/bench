@@ -22,6 +22,7 @@ describe("what is on disk", () => {
       headroom: true,
       pinnedManagedKeyId: null,
       showOpenRouter: false,
+      peerMessages: false,
     });
   });
 
@@ -44,7 +45,7 @@ describe("what is on disk", () => {
 
     expect(await readSettings(dir)).toEqual({
       codingStyle: "terse", workflowRules: "", reviewModel: "opus", roleModels: {},
-      reasoningEffort: "medium", headroom: true, pinnedManagedKeyId: null, showOpenRouter: false,
+      reasoningEffort: "medium", headroom: true, pinnedManagedKeyId: null, showOpenRouter: false, peerMessages: false,
     });
   });
 
@@ -121,7 +122,7 @@ describe("which model reviews", () => {
 
     expect(await readSettings(dir)).toEqual({
       codingStyle: "terse", workflowRules: "", reviewModel: "opus", roleModels: {},
-      reasoningEffort: "medium", headroom: true, pinnedManagedKeyId: null, showOpenRouter: false,
+      reasoningEffort: "medium", headroom: true, pinnedManagedKeyId: null, showOpenRouter: false, peerMessages: false,
     });
   });
 

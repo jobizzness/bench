@@ -19,6 +19,8 @@ describe("isLoopbackOnlyPath", () => {
   it("names the routes that hand out a key", () => {
     expect(isLoopbackOnlyPath("/api/anthropic-keys/active")).toBe(true);
     expect(isLoopbackOnlyPath("/api/anthropic-keys/exhausted")).toBe(true);
+    expect(isLoopbackOnlyPath("/api/peers/tell")).toBe(true);
+    expect(isLoopbackOnlyPath("/api/peers/roster?from=x")).toBe(true);
   });
 
   it("reads the path the way the server will, query and dot segments included", () => {

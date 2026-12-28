@@ -252,7 +252,10 @@ export type ThreadEntryKind = "user" | "reply" | "report" | "system" | "sent" | 
  * none; `senderOf` in `shared/sender.ts` reads one off their wording. */
 export type MessageSender =
   | { kind: "developer" }
-  | { kind: "specialist"; id: string; label: string }
+  /** `machine` is set when it works on another of the developer's machines
+   * (#231). Its `id` is then `<machine id>/<tab id>`, so it can never equal
+   * the id of a tab on this one. */
+  | { kind: "specialist"; id: string; label: string; machine?: { id: string; name: string } }
   | { kind: "bench" };
 
 export interface ThreadEntryInput {
