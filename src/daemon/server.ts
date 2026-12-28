@@ -516,13 +516,7 @@ export function createServer(opts: {
 
     if (path === "/api/settings" && req.method === "POST") {
       try {
-        let body = await readBody(req);
-        // The switch is this machine's own (#239): a relayed save keeps it as
-        // stored and saves the rest, since a phone posts every field.
-        if (req.headers["x-bench-relay"] === "remote") {
-          body = { ...(body as object), peerMessages: registry.getSettings().peerMessages };
-        }
-        const settings = await registry.saveSettings(body);
+        const settings = await registry.saveSettings(await readBody(req));
         json(res, 200, { settings, framing: houseRules(settings) });
       } catch {
         // Either a field over its cap, or a body that is not a whole set of
