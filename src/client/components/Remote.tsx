@@ -77,8 +77,10 @@ export function Remote({ open }: { open: boolean }) {
         Signs this daemon in with your Google account so it can be reached
         from other devices signed into the same one. Nothing is shared with
         anyone else, and nothing leaves this machine until a specialist is
-        broadcast. Signing in on Profile turns this on too, and turning it
-        off signs you out.
+        broadcast. Any device or machine signed in to this account can
+        control this one, so sign in only where you trust everything that
+        runs. Signing in on Profile turns this on too, and turning it off
+        signs you out.
       </p>
     </section>
   );
