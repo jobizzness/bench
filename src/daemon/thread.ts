@@ -1,7 +1,7 @@
 import { appendFile, readFile, mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { ThreadEntry, ThreadEntryInput } from "../shared/types.js";
-import { quoted, senderName, senderOf } from "../shared/sender.js";
+import { oneLine, quoted, senderName, senderOf } from "../shared/sender.js";
 
 /**
  * One JSON object per line. Sequence numbers are assigned at read time from
@@ -86,7 +86,7 @@ export function summariseThread(entries: ThreadEntry[]): string {
       if (sender.kind === "specialist" && sender.machine) {
         // Fixed words first and the body on one line, so neither its label
         // nor its text can start a line that reads as the developer's.
-        lines.push(`- Another machine's specialist ${quoted(sender.label)} on ${quoted(sender.machine.name)}: ${body.replace(/[\s\u0085]+/g, " ")}`);
+        lines.push(`- Another machine's specialist ${quoted(sender.label)} on ${quoted(sender.machine.name)}: ${oneLine(body)}`);
         continue;
       }
       const who = sender.kind === "developer" ? "Developer" : sender.kind === "bench" ? "Bench" : `${senderName(sender)} (another specialist)`;
@@ -97,7 +97,7 @@ export function summariseThread(entries: ThreadEntry[]): string {
       const to = entry.to.id.includes("/") ? `another machine's specialist ${quoted(entry.to.label)}` : entry.to.label;
       lines.push(`- You told ${to}: ${body}`);
     } else if (entry.kind === "note" && entry.to) {
-      lines.push(`- (note) The developer told ${entry.to.label} directly: ${body}`);
+      lines.push(`- (note) The developer told ${entry.to.label} directly: ${oneLine(body)}`);
     } else if (entry.kind === "reply") {
       lines.push(`- Specialist: ${body}`);
     } else if (entry.kind === "report") {

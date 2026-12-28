@@ -58,6 +58,12 @@ export function quoted(text: string): string {
   return `"${text.replace(/[\p{Quotation_Mark}`\u02ba\u02dd\u2033\u2036]/gu, "")}"`;
 }
 
+/** `text` with no line breaks, for a place where a second line could pass for
+ * something Bench wrote. */
+export function oneLine(text: string): string {
+  return text.replace(/[\s\u0085]+/g, " ").trim();
+}
+
 /** `text` with every line marked as somebody else's words, so nothing in it
  * can pass for a header Bench wrote. Splits on everything that a reader might
  * take for a new line, not only `\n`. */

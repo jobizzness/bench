@@ -36,7 +36,7 @@ import { catalogue, geminiContextWindow, isOpenRouterModel, settledCostOfTurn, t
 import { antigravityModelOf, isModelId, modelLabel } from "../shared/models.js";
 import { antigravityContextWindow, recoverAntigravityContext } from "./antigravity-models.js";
 import type { AttachmentRef, EditEvent, FileRef, MessageSender, RosterRow, SessionStatus, Spend, StoredAttachment } from "../shared/types.js";
-import { BENCH, DEVELOPER, promptHeader, fromAnotherMachine, quoteLines } from "../shared/sender.js";
+import { BENCH, DEVELOPER, promptHeader, fromAnotherMachine, oneLine, quoteLines } from "../shared/sender.js";
 import { costOfTurn, type Price, type TurnShape } from "../shared/cost.js";
 import { costFrom, shapeFrom } from "./stream-codec.js";
 import type { FileTouch, ResultEvent } from "./stream-codec.js";
@@ -1995,7 +1995,10 @@ export class SessionRegistry extends EventEmitter implements SessionRegistryLike
     if (sender.kind === "developer" && opener) {
       const parent = this.entries.get(opener.id);
       if (parent) {
-        const quoted = text.length > 600 ? `${text.slice(0, 600)}…` : text;
+        // One line: these notes open the parent's next prompt, where a line of
+        // its own could read as a header (#253).
+        const said = oneLine(text);
+        const quoted = said.length > 600 ? `${said.slice(0, 600)}…` : said;
         (parent.pendingNotes ??= []).push(`The developer told ${entry.row.label} directly: "${quoted}"`);
         void appendEntry(parent.threadPath, {
           kind: "note", body: text, from: DEVELOPER, to: { id, label: entry.row.label },
