@@ -1373,6 +1373,12 @@ export class SessionRegistry extends EventEmitter implements SessionRegistryLike
         return;
       }
       this.retryPrompts.delete(id);
+      // A queued message is now the running turn, and `deliver()` left the
+      // edit list and baseline to the turn before it, so they start over here.
+      if (session.turnStartedAt !== null) {
+        entry.turnEdits = [];
+        this.startTurnScan(id, entry);
+      }
 
       const seq = await latestReportSeq(reportsDir);
       const hasNewReport = seq !== null && seq !== entry.row.latestReportSeq;
@@ -1975,8 +1981,13 @@ export class SessionRegistry extends EventEmitter implements SessionRegistryLike
       entry.turnFrom = sender;
       entry.lastReply = undefined;
     }
-    entry.turnEdits = [];
-    this.startTurnScan(id, entry);
+    // A message that lands mid-turn is only queued: the turn in flight keeps
+    // its edit list, its scan baseline and its retry prompt (#240).
+    const midTurn = Boolean(entry.session?.turnStartedAt);
+    if (!midTurn) {
+      entry.turnEdits = [];
+      this.startTurnScan(id, entry);
+    }
 
     // The developer talking straight to a tab another specialist opened:
     // that specialist hears of it, as a note for its next turn rather than a
@@ -1997,7 +2008,7 @@ export class SessionRegistry extends EventEmitter implements SessionRegistryLike
     if (!away) entry.row.answeredReportSeq = entry.row.latestReportSeq;
     // The trail describes the turn in flight, so it starts empty.
     entry.row.activity = [];
-    this.retryPrompts.set(id, { text: promptText, images });
+    if (!midTurn) this.retryPrompts.set(id, { text: promptText, images });
 
     if (entry.session) {
       entry.session.send(promptText, images);
