@@ -135,7 +135,7 @@ export async function runPendingCommands(
       } else if (!isRelayable(method, target.pathname)) {
         result = refused("a remote cockpit may not do that");
       } else {
-        result = await run(callLocal, method, target, bodyText);
+        result = await run(callLocal, method, target, bodyText, broadcast);
       }
 
       await Promise.all([
@@ -165,12 +165,32 @@ export async function runPendingCommands(
   return writes;
 }
 
+/** Encoded text, like a served answer: the cockpit cannot read anything else. */
 function refused(error: string): ResultDoc {
-  return { status: 403, contentType: "application/json", body: encode({ error }) };
+  return { status: 403, contentType: "application/json", body: encode(JSON.stringify({ error })) };
+}
+
+/**
+ * The specialists two routes name in their body rather than their path (#242):
+ * who a report is shared with, and who opened a new tab - which is where its
+ * answers go. The body to run, or null when it may not be.
+ */
+function onlyShared(pathname: string, body: unknown, broadcast: ReadonlySet<string>): { body: unknown } | null {
+  const fields = (body ?? {}) as { to?: unknown; createdBy?: unknown };
+  if (pathname === "/api/sessions" && typeof fields.createdBy === "string") {
+    return broadcast.has(fields.createdBy) ? { body } : null;
+  }
+  if (SHARE_ROUTE.test(pathname) && Array.isArray(fields.to) && fields.to.length > 0) {
+    // Read as the route reads them, so what is checked is what is sent to.
+    const to = fields.to.map(String).filter((id) => broadcast.has(id));
+    return to.length > 0 ? { body: { ...fields, to } } : null;
+  }
+  return { body };
 }
 
 async function run(
   callLocal: LocalCaller, method: string, { pathname, search }: { pathname: string; search: string }, bodyText: string,
+  broadcast: ReadonlySet<string>,
 ): Promise<ResultDoc> {
   // Neither failure here is Firestore's, so neither is worth a retry: a body
   // that will not parse never will, and a local call that threw would throw
@@ -182,9 +202,11 @@ async function run(
   } catch {
     return { status: 400, contentType: "application/json", body: encode(JSON.stringify({ error: "the command body was not valid" })) };
   }
+  const allowed = onlyShared(pathname, body, broadcast);
+  if (allowed === null) return refused("this specialist is not broadcast");
   let answer: Awaited<ReturnType<LocalCaller>>;
   try {
-    answer = await callLocal(method, pathname + search, body);
+    answer = await callLocal(method, pathname + search, allowed.body);
   } catch (error) {
     return {
       status: 502,
@@ -205,6 +227,7 @@ async function run(
 }
 
 const THREAD_ROUTE = /^\/api\/sessions\/[^/]+\/thread$/;
+const SHARE_ROUTE = /^\/api\/sessions\/[^/]+\/share$/;
 
 /** Under Firestore's 1,048,487-byte field limit, with room for the rest of
  * the document. */
