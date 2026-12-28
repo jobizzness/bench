@@ -251,7 +251,8 @@ export class RemoteController implements RemoteControllerLike {
       const write = client.set(`users/${identity.uid}/machines/${identity.machineId}/power/state`, {
         payload: encode(power.list()), at: Date.now(),
       }).catch(() => { /* The next change, or the next heartbeat, publishes again. */ });
-      this.powerWrites = Promise.all([this.powerWrites, write]);
+      // Resolved to nothing, or each write would keep all the ones before it.
+      this.powerWrites = Promise.all([this.powerWrites, write]).then(() => {});
     };
     const soon = () => { this.powerTimer ??= setTimeout(publish, POWER_PUBLISH_MS); };
     this.unsubscribePower = power.onChange(soon);
