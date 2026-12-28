@@ -44,6 +44,20 @@ async function fakeDaemon(opts: {
         res.end(JSON.stringify(opts.messageBody ?? { ok: true }));
         return;
       }
+      if (req.url === "/api/peers/tell" && req.method === "POST") {
+        lastBody = JSON.parse(data);
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ label: "web", machine: "Tower" }));
+        return;
+      }
+      if (req.url?.startsWith("/api/peers/roster")) {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ machines: [
+          { id: "t", name: "Tower", tabs: [{ id: "x", label: "web", model: "opus", status: "working", address: "web@tower" }] },
+          { id: "o", name: "Old", tabs: [], note: "asleep" },
+        ] }));
+        return;
+      }
       if (req.url === "/api/publish" && req.method === "POST") {
         lastBody = JSON.parse(data);
         res.writeHead(200, { "content-type": "application/json" });
@@ -309,5 +323,27 @@ describe("bench publish", () => {
     expect(daemon.lastBody().path).toBe(join(process.cwd(), "some/report.html"));
     expect(stdout).toBe("https://example.test/link\n");
     expect(stderr).toMatch(/Anyone with that link can open it/);
+  });
+});
+
+describe("specialists on another machine (#231)", () => {
+  let daemon: Awaited<ReturnType<typeof fakeDaemon>>;
+  afterEach(async () => { await daemon?.close(); });
+  const env = () => ({ BENCH_URL: daemon.url, BENCH_TOKEN: "t", BENCH_SESSION_ID: "sess-parent" });
+
+  it("messages one by label@machine, and says no answer comes back", async () => {
+    daemon = await fakeDaemon();
+    const { stderr } = await runBench(env(), ["tell", "web@tower", "is", "it", "final?"]);
+    expect(daemon.lastBody()).toMatchObject({ to: "web", machine: "tower", text: "is it final?", from: "sess-parent" });
+    expect(stderr).toContain("told web on Tower");
+    expect(stderr).toContain("does not come back by itself");
+  });
+
+  it("lists them only when asked", async () => {
+    daemon = await fakeDaemon();
+    expect((await runBench(env(), ["ls"])).stdout).not.toContain("Tower");
+    const { stdout } = await runBench(env(), ["ls", "--all"]);
+    expect(stdout).toContain("On Tower\nweb@tower\topus\tworking");
+    expect(stdout).toContain("On Old: asleep");
   });
 });

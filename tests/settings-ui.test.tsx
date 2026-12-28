@@ -73,7 +73,7 @@ describe("the house rules page", () => {
     // anything was typed - see the round-trip test below.
     expect(saved()!.body).toEqual({
       codingStyle: "terse", workflowRules: "verify first", reviewModel: "opus", roleModels: {},
-      reasoningEffort: "medium", headroom: true, pinnedManagedKeyId: null, showOpenRouter: false,
+      reasoningEffort: "medium", headroom: true, pinnedManagedKeyId: null, showOpenRouter: false, peerMessages: false,
     });
   });
 
@@ -115,6 +115,15 @@ describe("the house rules page", () => {
     await ui.click(ui.$("#s-save"));
 
     expect(saved()!.body.showOpenRouter).toBe(true);
+  });
+
+  it("saves the other-machines toggle on when it is checked (#231)", async () => {
+    await open();
+    const box = ui.$<HTMLInputElement>("#s-peer-messages")!;
+    expect(box.checked).toBe(false);
+    await ui.click(box);
+    await ui.click(ui.$("#s-save"));
+    expect(saved()!.body.peerMessages).toBe(true);
   });
 
   it("disables the headroom toggle when no proxy is installed", async () => {

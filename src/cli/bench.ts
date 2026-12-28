@@ -8,6 +8,7 @@ import { askForRestart, runRestart, WORKER_COMMAND } from "./restart.js";
 import { isRole, ROLES } from "../shared/roles.js";
 import { slugify } from "../shared/slug.js";
 import { inheritedModel } from "../shared/auto-routers.js";
+import type { PeerMachine } from "../shared/peers.js";
 
 /**
  * The bench, from inside it.
@@ -22,9 +23,9 @@ import { inheritedModel } from "../shared/auto-routers.js";
  * ~/.bench/token)"` puts the secret in `ps` output for every process on the
  * machine to read. This reads it itself.
  *
- *   bench ls
+ *   bench ls [--all]
  *   bench new <label> [--as <role>] [--model <id>]
- *   bench tell <label|id> <text...>
+ *   bench tell <label|id>[@machine] <text...>
  *   bench read <label|id>
  *   bench publish <file>
  *   bench close <label|id>
@@ -32,7 +33,9 @@ import { inheritedModel } from "../shared/auto-routers.js";
  *
  * There is no --project. A specialist works on one codebase and staffs it
  * with specialists on the same one; a tab somewhere else is the developer's
- * call, made in the cockpit.
+ * call, made in the cockpit. The same project on another of the developer's
+ * machines is still the same project: `ls --all` lists the specialists there
+ * and `tell <label>@<machine>` messages one (#231).
  */
 
 const HOME = process.env.BENCH_HOME ?? join(homedir(), ".bench");
@@ -99,17 +102,40 @@ function ownProject(all: Row[]): string {
 }
 
 /** Labels repeat across projects, so a name only resolves within one. */
-function resolve(all: Row[], project: string, name: string): Row {
+function find(all: Row[], project: string, name: string): Row | undefined {
   const here = all.filter((r) => r.project === project);
   // Labels are what a person writes now, so matching one from a command line
   // cannot be exact: `bench tell cash-pickup` should find "Cash pickup".
-  const found = here.find((r) => r.id === name)
+  return here.find((r) => r.id === name)
     ?? here.find((r) => r.label === name)
     ?? here.find((r) => slugify(r.label) === slugify(name));
+}
+
+function resolve(all: Row[], project: string, name: string): Row {
+  const found = find(all, project, name);
   if (found) return found;
 
+  const here = all.filter((r) => r.project === project);
   const known = here.map((r) => r.label).join(", ") || "nobody";
   return fail(`no specialist called "${name}" on this project. Here: ${known}.`);
+}
+
+/** `label@machine`, split at the last `@` - or null when there is none. */
+function awayAddress(name: string): { to: string; machine: string } | null {
+  const at = name.lastIndexOf("@");
+  return at > 0 && at < name.length - 1 ? { to: name.slice(0, at), machine: name.slice(at + 1) } : null;
+}
+
+/** Specialists on this project on the developer's other machines. */
+async function listAway(): Promise<void> {
+  const me = process.env.BENCH_SESSION_ID ?? "";
+  const { machines } = await call(`/api/peers/roster?from=${encodeURIComponent(me)}`) as { machines: PeerMachine[] };
+  if (machines.length === 0) process.stdout.write("\nNo other machine is signed in to this account.\n");
+  for (const machine of machines) {
+    const why = machine.note ?? (machine.tabs.length === 0 ? "nothing shared on this project" : "");
+    process.stdout.write(`\nOn ${machine.name}${why ? `: ${why}` : ""}\n`);
+    for (const tab of machine.tabs) process.stdout.write(`${tab.address}\t${tab.model}\t${tab.status}\n`);
+  }
 }
 
 async function main(): Promise<void> {
@@ -126,6 +152,7 @@ async function main(): Promise<void> {
       const mine = me && row.createdBy === me ? " (opened by you)" : "";
       process.stdout.write(`${row.label}${self}${mine}\t${row.model}\t${row.status}\t${row.detail}\n`);
     }
+    if (args.includes("--all")) await listAway();
     return;
   }
 
@@ -179,7 +206,21 @@ async function main(): Promise<void> {
     if (!name || text === "") fail('usage: bench tell <label> "<what to do>"');
 
     const all = await rows();
-    const target = resolve(all, ownProject(all), name);
+    const project = ownProject(all);
+    // A tab here whose own label has an "@" in it wins over the address.
+    const away = find(all, project, name) ? null : awayAddress(name);
+    if (away) {
+      const sent = await call("/api/peers/tell", {
+        method: "POST",
+        body: JSON.stringify({ ...away, text, from: process.env.BENCH_SESSION_ID, messageId: randomUUID() }),
+      });
+      process.stderr.write(
+        `bench: told ${sent.label} on ${sent.machine}. Its answer does not come back by itself: `
+        + "it has been told how to message you if it needs to. Do not poll or wait.\n",
+      );
+      return;
+    }
+    const target = resolve(all, project, name);
     if (target.id === process.env.BENCH_SESSION_ID) fail("that is you.");
 
     const told = await call(`/api/sessions/${target.id}/message`, {
@@ -337,9 +378,10 @@ async function main(): Promise<void> {
 
   process.stderr.write(
     "bench — the roster, from inside it\n\n"
-    + "  bench ls                      who is on this project\n"
+    + "  bench ls [--all]              who is on this project; --all adds your other machines\n"
     + "  bench new <label> [--as <role>] [--model <id>]  open a tab, waiting to be told what to do\n"
     + '  bench tell <label> "<text>"   give one its next turn - its answer comes back to you\n'
+    + '  bench tell <label>@<machine> "<text>"  the same, to one on another of your machines - no answer comes back by itself\n'
     + "  bench read <label>            the last thing a tab said, and its latest report\n"
     + "  bench publish <file>          upload a file and print a link anyone can open\n"
     + "  bench close <label>           done with a sub-agent you opened - shut it down\n"

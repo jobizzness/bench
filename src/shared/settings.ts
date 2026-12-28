@@ -65,6 +65,13 @@ export const settingsSchema = z.object({
    * `ModelDialog.tsx`.
    */
   showOpenRouter: z.boolean().default(false),
+  /**
+   * Whether shared specialists on this machine may exchange messages with
+   * shared specialists on the developer's other machines (#231). Governs both
+   * directions. Off by default: a message is a turn, and a turn on this
+   * machine started from another one is something to have asked for.
+   */
+  peerMessages: z.boolean().default(false),
 });
 
 /**
@@ -84,6 +91,7 @@ export const settingsInputSchema = z.object({
   headroom: z.boolean().optional(),
   pinnedManagedKeyId: z.string().nullable().optional(),
   showOpenRouter: z.boolean().optional(),
+  peerMessages: z.boolean().optional(),
 }).transform((s) => ({
   ...s,
   reviewModel: s.reviewModel ?? DEFAULT_MODEL,
@@ -92,13 +100,15 @@ export const settingsInputSchema = z.object({
   headroom: s.headroom ?? true,
   pinnedManagedKeyId: s.pinnedManagedKeyId ?? null,
   showOpenRouter: s.showOpenRouter ?? false,
+  // A client too old to know the field turns it off rather than on.
+  peerMessages: s.peerMessages ?? false,
 }));
 
 export type Settings = z.infer<typeof settingsSchema>;
 
 export const NO_SETTINGS: Settings = {
   codingStyle: "", workflowRules: "", reviewModel: DEFAULT_MODEL, roleModels: {}, reasoningEffort: "medium", headroom: true,
-  pinnedManagedKeyId: null, showOpenRouter: false,
+  pinnedManagedKeyId: null, showOpenRouter: false, peerMessages: false,
 };
 
 /**

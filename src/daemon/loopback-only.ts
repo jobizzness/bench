@@ -2,8 +2,8 @@
  * Routes that only a program on this machine may call (#174).
  *
  * The token is not enough for these: the cockpit can be opened from other
- * devices, and these routes hand out an Anthropic key, which must never leave
- * the machine.
+ * devices, and most of these hand out an Anthropic key, which must never
+ * leave the machine.
  */
 const LOOPBACK_ONLY_PATHS = new Set([
   // Makes a public link to a file on this machine - an agent's call, never a
@@ -11,6 +11,10 @@ const LOOPBACK_ONLY_PATHS = new Set([
   "/api/publish",
   "/api/anthropic-keys/active",
   "/api/anthropic-keys/exhausted",
+  // How a specialist here reaches one on another machine (#231). Relayed,
+  // they would let one machine send through a second to a third.
+  "/api/peers/roster",
+  "/api/peers/tell",
 ]);
 
 /** The socket's own peer, as the kernel reported it. Node gives an IPv4 peer

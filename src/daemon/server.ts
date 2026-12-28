@@ -17,6 +17,7 @@ import { readThread } from "./thread.js";
 import { listProjects } from "./projects.js";
 import { houseRules, type Settings } from "./settings.js";
 import { checkKey, type KeyCheck, type LentKey, type ManagedKey } from "./anthropic-key.js";
+import { PeerRefused, type PeerLink } from "./remote/peers.js";
 import { isLoopbackOnlyPath, isLoopbackPeer } from "./loopback-only.js";
 import { checkManaged } from "./managed-keys.js";
 import type { TurnShape } from "../shared/cost.js";
@@ -367,6 +368,8 @@ export function createServer(opts: {
    * Absent is a daemon with none, which answers `[]` and refuses every
    * action. */
   power?: PowerHub;
+  /** Messages to and from specialists on the developer's other machines. */
+  peers?: Pick<PeerLink, "roster" | "tell" | "tabs" | "receive">;
   /** The daemon's handle on the compression proxy, for the status line the
    * settings dialog shows. Absent in tests, which report it as not there. */
   headroom?: HeadroomProxy;
@@ -549,6 +552,33 @@ export function createServer(opts: {
       return;
     }
 
+    /**
+     * Specialists on the developer's machines messaging each other (#231).
+     * `roster` and `tell` are for a specialist here and answer only this
+     * machine (loopback-only.ts); `tabs` and `inbox` are what another
+     * machine's daemon asks over the relay. Every rule is in `PeerLink`.
+     */
+    const peerRoute = /^\/api\/peers\/(roster|tell|tabs|inbox)$/.exec(path)?.[1];
+    if (peerRoute && req.method === (peerRoute === "roster" || peerRoute === "tabs" ? "GET" : "POST")) {
+      if (isLoopbackOnlyPath(path) && !isLoopbackPeer(req.socket.remoteAddress)) {
+        json(res, 403, { error: "only a program on this machine may do that" });
+        return;
+      }
+      const { peers } = opts;
+      if (!peers) { json(res, 409, { error: "this Bench cannot reach other machines" }); return; }
+      try {
+        if (peerRoute === "roster") json(res, 200, { machines: await peers.roster(url.searchParams.get("from") ?? "") });
+        else if (peerRoute === "tabs") json(res, 200, { tabs: await peers.tabs(url.searchParams.get("project") ?? "") });
+        else if (peerRoute === "tell") json(res, 200, await peers.tell(await readBody(req)));
+        else json(res, 200, await peers.receive(await readBody(req)));
+      } catch (error) {
+        if (error instanceof PeerRefused) { json(res, error.status, { error: error.message }); return; }
+        process.stderr.write(`bench: ${path} failed: ${String(error)}\n`);
+        json(res, 502, { error: "could not reach your other machines; Bench's connection to the cloud may be down" });
+      }
+      return;
+    }
+
     if (path === "/api/remote" && req.method === "GET") {
       json(res, 200, remote.state());
       return;
@@ -633,7 +663,7 @@ export function createServer(opts: {
      * machine as well. Never a header: anything in a header the client wrote.
      */
     if (isLoopbackOnlyPath(path) && !isLoopbackPeer(req.socket.remoteAddress)) {
-      json(res, 403, { error: "only a program on this machine may borrow a key" });
+      json(res, 403, { error: "only a program on this machine may do that" });
       return;
     }
 

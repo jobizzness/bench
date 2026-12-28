@@ -8,6 +8,7 @@ import { ServerLocation } from "./ServerLocation.js";
 import { HiddenProjects } from "./HiddenProjects.js";
 import { ThemePicker } from "./ThemePicker.js";
 import { Remote } from "./Remote.js";
+import { PeerMessages } from "./PeerMessages.js";
 
 type HeadroomStatus = {
   installed: boolean; state: string; url: string | null; port: number; reason: string | null;
@@ -190,6 +191,11 @@ export function SettingsDialog({ open, onClose, activeMachineName }: {
           Whatever the model a specialist is already on, it stays visible
           and selectable either way.
         </p>
+
+        <PeerMessages
+          on={draft.peerMessages ?? false}
+          onChange={(peerMessages) => setDraft({ ...draft, peerMessages })}
+        />
 
         <details id="s-preview" open={framing !== ""}>
           <summary>What a specialist is told</summary>

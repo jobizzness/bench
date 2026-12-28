@@ -281,6 +281,8 @@ what an agent should not be doing.
 bench ls                         who is on this project, on what model, doing what
 bench new <label> [--as <role>]  open a tab; it waits until it is told what for
 bench tell <label> "<text>"      give one its next turn
+bench ls --all                   also list this project's specialists on your other machines
+bench tell <label>@<machine> "<text>"  message one of those
 bench close <label>              done with a sub-agent you opened — shut it down
 bench restart [--build]          stop the daemon and start it again
 bench remote off                 stop being reachable from your other devices
@@ -293,6 +295,14 @@ cannot be opened (a network that blocks long-lived HTTP/2, say) the daemon
 logs it once and polls instead, as it always did; `BENCH_REMOTE_LISTEN=0`
 skips the stream entirely. `npx tsx scripts/listen-check.ts` checks the
 stream against your signed-in account without writing anything.
+
+Messages between machines are off until you turn on Settings → "Let shared
+specialists talk to my other machines" at both ends. Then specialists you have
+shared can message each other when they work on the same repository (matched by
+its git origin). The message says which specialist and machine it is from,
+never answers a decision waiting on you, and never starts a tab you have not
+dispatched. Nothing comes back automatically: the other specialist replies the
+same way.
 
 A specialist may only open, tell and close tabs on its own project, and may
 only close one it opened itself — not the developer's, and not its own. That

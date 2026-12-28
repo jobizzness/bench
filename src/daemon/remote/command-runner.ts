@@ -96,7 +96,7 @@ export async function runPendingCommands(
       if (isLoopbackOnlyPath(path)) {
         // `callLocal` reaches the server over loopback, so the server's own
         // check would let this through and the key would land in Firestore.
-        result = { status: 403, contentType: "application/json", body: encode({ error: "only a program on this machine may borrow a key" }) };
+        result = { status: 403, contentType: "application/json", body: encode({ error: "only a program on this machine may do that" }) };
       } else if (namedSession !== null && !broadcast.has(namedSession)) {
         result = { status: 403, contentType: "application/json", body: encode({ error: "this specialist is not broadcast" }) };
       } else {

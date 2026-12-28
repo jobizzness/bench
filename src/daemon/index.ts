@@ -21,6 +21,9 @@ import { findHeadroom, HeadroomProxy } from "./headroom.js";
 import { execGit, SelfUpdateWatcher } from "./self-update-watcher.js";
 import { antigravityModels } from "./antigravity-models.js";
 import { PowerHub, loadPowerConfig } from "./power.js";
+import { PeerLink } from "./remote/peers.js";
+import { readProjectKey } from "./remote/project-key.js";
+import type { FirestoreClient } from "./remote/firestore-rest.js";
 
 // Before anything reaches out: every key check, usage read and Firestore
 // call below goes through the same connect path - see network.ts.
@@ -113,6 +116,10 @@ const keySync = new KeySync({ registry, check: checkKey, usageOf: fetchUsage });
 const power = new PowerHub({ entries: loadPowerConfig(config.home) });
 power.checkAll();
 
+/** The signed-in account, while there is one - what `peers` reaches the
+ * developer's other machines through. */
+let account: { client: FirestoreClient; uid: string } | null = null;
+
 const remote = new RemoteController({
   home: config.home,
   apiKey: FIREBASE_WEB_CONFIG.apiKey,
@@ -125,7 +132,21 @@ const remote = new RemoteController({
   // `BENCH_REMOTE_LISTEN=0` is the way back to polling alone, for a network
   // that mangles long-lived HTTP/2 streams.
   pushListener: process.env.BENCH_REMOTE_LISTEN !== "0",
-  onClient: (client, uid) => (client && uid ? keySync.start(client, uid) : keySync.stop()),
+  onClient: (client, uid) => {
+    account = client && uid ? { client, uid } : null;
+    if (account) keySync.start(account.client, account.uid);
+    else keySync.stop();
+  },
+});
+
+const peers = new PeerLink({
+  account: () => {
+    const { machineId } = remote.state();
+    return account && machineId ? { ...account, machineId } : null;
+  },
+  enabled: () => registry.getSettings().peerMessages,
+  registry,
+  projectKey: readProjectKey,
 });
 
 // A specialist needing the developer becomes a push notification on the
@@ -161,6 +182,7 @@ const server = createServer({
   credit: creditSource({ key: () => registry.getRouterKey() }),
   remote,
   power,
+  peers,
   headroom,
   selfUpdate: selfUpdate ?? undefined,
 });
