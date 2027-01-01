@@ -37,11 +37,11 @@ export function ServerLocation({ open }: { open: boolean }) {
 
   return (
     <section id="s-server">
-      <label htmlFor="s-address">Server</label>
+      <label className="setting-name" htmlFor="s-address">Address of this cockpit</label>
 
-      <p className="field-note" id="s-here">
-        This tab is talking to <code>{location.origin}</code>. Changing it loads
-        the cockpit from the new address — same token, same page.
+      <p className="setting-note" id="s-here">
+        This tab is talking to <code>{location.origin}</code>. Going to
+        another address loads this same page from there.
       </p>
 
       {elsewhere.length > 0 && (
@@ -58,25 +58,23 @@ export function ServerLocation({ open }: { open: boolean }) {
       )}
 
       {known.loopbackOnly && (
-        <p className="field-note">
-          This daemon is bound to loopback, so it answers at one address only.
-          Start it with <code>BENCH_LAN=1</code> to reach it from another device.
+        <p className="setting-note">
+          Bench only answers on this machine at the moment. Start it with <code>BENCH_LAN=1</code> to reach it from another device.
         </p>
       )}
 
       <div id="s-address-row">
         <input
           id="s-address"
+          className="setting-field"
           autoComplete="off"
           placeholder="192.168.1.198:7420"
           value={typed}
           onChange={(event) => setTyped(event.target.value)}
-          // This sits inside the house rules form, where a stray Enter would
-          // otherwise save them.
-          onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }}
         />
         <a
           id="s-address-go"
+          className="setting-button"
           // No href is the disabled state, and the only one a link has.
           href={typedOrigin && !isHere(typedOrigin) ? go(typedOrigin) : undefined}
           aria-disabled={typedOrigin === "" || isHere(typedOrigin)}
@@ -84,9 +82,9 @@ export function ServerLocation({ open }: { open: boolean }) {
           Go
         </a>
       </div>
-      <p className="field-note">
-        Another machine's daemon has its own token, so that one needs the whole
-        link rather than an address.
+      <p className="setting-note">
+        To open Bench on a different machine, use the whole link it gives you.
+        An address alone will not sign you in there.
       </p>
     </section>
   );

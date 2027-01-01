@@ -131,9 +131,11 @@ anyone on that network holding the token can run anything on this machine.
 On a home network with a 48-character secret that is a reasonable trade; on a
 café network it is not a trade at all.
 
-Settings holds the house rules every specialist is given, and the address this
-tab is talking to — point it at another machine's daemon and the same page
-loads from there.
+Settings is in two halves. House rules, models and connections are saved on the
+machine; appearance, notifications and hidden projects belong to the browser you
+are in. Only house rules have a Save button. Everything else applies as you
+change it. Connections also shows the address this tab is talking to — point it
+at another machine's daemon and the same page loads from there.
 
 ### Keys live in your profile
 
@@ -215,7 +217,7 @@ token, or this machine's login. A console API key is billed rather than
 rationed and has no windows to report, so the mark stays away rather than
 showing an empty panel.
 
-![Settings: house rules, and the address this tab is talking to](docs/screenshots/settings.png)
+![Settings, open on house rules](docs/screenshots/settings.png)
 
 Nothing hot-reloads yet: `pnpm build` before `pnpm start`, and run it from the
 repository root.

@@ -27,17 +27,18 @@ export function Remote({ open }: { open: boolean }) {
 
   return (
     <section id="s-remote">
-      <label htmlFor="s-remote-toggle">Remote</label>
+      <h4 className="setting-name">Reach this machine from other devices</h4>
 
-      <p className="field-note" id="s-remote-state">{describe(state)}</p>
+      <p className="setting-note" id="s-remote-state">{describe(state)}</p>
 
       {state.connected && (
-        <p className="field-note" id="s-remote-machine">
+        <p className="setting-note" id="s-remote-machine">
           This machine is{" "}
           {editingName
             ? (
               <input
                 id="s-remote-machine-name"
+                className="setting-field"
                 autoFocus
                 value={name}
                 disabled={busy}
@@ -60,26 +61,25 @@ export function Remote({ open }: { open: boolean }) {
       <div className="s-remote-buttons">
         {state.connected
           ? (
-            <button type="button" id="s-remote-off" disabled={busy} onClick={() => void disconnect()}>
+            <button type="button" id="s-remote-off" className="setting-button" disabled={busy} onClick={() => void disconnect()}>
               Turn off remote
             </button>
           )
           : (
-            <button type="button" id="s-remote-on" disabled={busy} onClick={() => void connect()}>
+            <button type="button" id="s-remote-on" className="setting-button" disabled={busy} onClick={() => void connect()}>
               Turn on remote
             </button>
           )}
       </div>
 
-      {error && <p id="s-remote-error" className="error">{error}</p>}
+      {error && <p id="s-remote-error" className="settings-error" role="alert">{error}</p>}
 
-      <p className="field-note" id="s-remote-note">
-        Signs this daemon in with your Google account so it can be reached
-        from other devices signed into the same one. Nothing is shared with
-        anyone else, and nothing leaves this machine until a specialist is
-        broadcast. Any device or machine signed in to this account can
+      <p className="setting-note" id="s-remote-note">
+        Signs this machine in with your Google account, so your other devices
+        on that account can reach it. Nothing leaves this machine until you
+        share a specialist. Any device or machine signed in to the account can
         control this one, so sign in only where you trust everything that
-        runs. Signing in on Profile turns this on too, and turning it off
+        runs. Signing in on your profile turns this on too, and turning it off
         signs you out.
       </p>
     </section>

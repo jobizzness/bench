@@ -92,7 +92,7 @@ describe("the theme picker", () => {
     ui = await bootCockpit({ rows });
     await openSettings();
     await ui.click(chip("slate"));
-    await ui.click(ui.$("#s-save"));
+    await ui.click(ui.$("#s-peer-messages"));
 
     // A theme is a property of the screen in front of you. The phone reading
     // the same bench keeps its own, so saving must not carry it over.

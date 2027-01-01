@@ -14,31 +14,21 @@ export function HiddenProjects() {
   const projects = [...hidden].sort((a, b) => projectName(a).localeCompare(projectName(b)));
 
   return (
-    <section id="s-hidden">
-      <h3>Hidden projects</h3>
-
+    <div id="s-hidden">
       {projects.length === 0 ? (
-        <p className="field-note" id="s-hidden-none">
-          None. Hover a project heading in the roster to hide it — its
-          specialists keep working, and anything waiting on you still reaches
-          the queue.
+        <p className="setting-note" id="s-hidden-none">
+          None. To hide one, point at its heading in the list and choose hide.
         </p>
       ) : (
-        <>
-          <ul id="s-hidden-list">
-            {projects.map((project) => (
-              <li key={project}>
-                <span className="s-hidden-name" title={project}>{projectName(project)}</span>
-                <button type="button" onClick={() => showProject(project)}>Show</button>
-              </li>
-            ))}
-          </ul>
-          <p className="field-note">
-            Hidden in this browser only. The same bench read from another
-            device shows all of them.
-          </p>
-        </>
+        <ul id="s-hidden-list">
+          {projects.map((project) => (
+            <li key={project}>
+              <span className="s-hidden-name" title={project}>{projectName(project)}</span>
+              <button type="button" className="setting-button" onClick={() => showProject(project)}>Show</button>
+            </li>
+          ))}
+        </ul>
       )}
-    </section>
+    </div>
   );
 }

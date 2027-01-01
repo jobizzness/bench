@@ -2556,9 +2556,9 @@ button.badge-clear { font: inherit; letter-spacing: inherit; }
    different providers are not two items on one list, they are two different
    arrangements with two different things that can be missing. */
 
-#model-dialog { padding: 20px; gap: 0; }
-#model-dialog h2 { margin: 0 0 4px; }
-#model-dialog-note { margin: 0 0 16px; }
+.sheet.model-dialog { padding: 20px; gap: 0; }
+.model-dialog h2 { margin: 0 0 4px; }
+.model-dialog h2 + .field-note { margin: 0 0 16px; }
 
 .model-house + .model-house { margin-top: 18px; }
 .model-house h3 {
@@ -3029,42 +3029,6 @@ button.badge-clear { font: inherit; letter-spacing: inherit; }
   color: var(--faint);
 }
 
-#s-hidden-list {
-  list-style: none;
-  margin: 0 0 10px;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-#s-hidden-list li {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 9px 12px;
-  background: var(--sunk);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  font-size: 14px;
-}
-.s-hidden-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#s-hidden-list button {
-  margin-left: auto;
-  flex: none;
-  font-family: var(--mono);
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  color: var(--muted);
-  background: none;
-  border: 1px solid var(--line-firm);
-  border-radius: 6px;
-  padding: 4px 10px;
-  cursor: pointer;
-}
-@media (hover: hover) {
-  #s-hidden-list button:hover { color: var(--text); border-color: var(--wants-dim); }
-}
-
 .sheet form .check { display: flex; align-items: center; gap: 8px; margin-bottom: 0; }
 .sheet form .check input { width: auto; margin: 0; accent-color: var(--wants); }
 .sheet form .check label { margin: 0; text-transform: none; letter-spacing: 0; }
@@ -3101,13 +3065,13 @@ button.badge-clear { font: inherit; letter-spacing: inherit; }
 @media (hover: hover) {
   .sheet form .actions button:hover { background: var(--hover); }
 }
-#f-create, #s-save, #dispatch-dispatch {
+#f-create, #dispatch-dispatch {
   border-color: var(--wants-dim);
   color: var(--wants);
   border-bottom-width: 2px;
 }
 @media (hover: hover) {
-  #f-create:hover, #s-save:hover, #dispatch-dispatch:hover { border-color: var(--wants); }
+  #f-create:hover, #dispatch-dispatch:hover { border-color: var(--wants); }
 }
 
 /* The prompt another specialist wrote, read-only: quoted rather than
@@ -3618,186 +3582,6 @@ button.badge-clear { font: inherit; letter-spacing: inherit; }
    measure of a paragraph reads as a text field. */
 #s-review select { align-self: flex-start; min-width: 190px; }
 #s-review-note code { font: 400 12px/1.5 var(--mono); color: var(--muted); }
-
-/* ── What it all looks like ─────────────────────────────────────────── */
-
-#s-theme {
-  display: flex;
-  flex-direction: column;
-  margin: 2px 0 0;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
-}
-
-/* Narrow enough that the five fit on one line in the sheet, and still a grid
-   rather than a row: on a phone the sheet is 92vw and they wrap by
-   themselves, which a flex row would not do so evenly. */
-#s-theme-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(86px, 1fr));
-  gap: 8px;
-  margin-bottom: 2px;
-}
-
-/* Every chip carries its own `data-theme`, so the variables inside it are
-   that theme's rather than the cockpit's. Nothing below picks a colour: the
-   chip is not a picture of the theme, it is a small piece of it. */
-.s-theme {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 9px;
-  padding: 10px 10px 9px;
-  background: var(--bg);
-  color: var(--text);
-  border: 1px solid var(--line-firm);
-  border-radius: 9px;
-  cursor: pointer;
-  text-align: left;
-  transition: border-color 120ms var(--ease), box-shadow 120ms var(--ease), transform var(--duration-press) var(--ease-exit);
-}
-@media (hover: hover) {
-  .s-theme:hover { border-color: var(--wants-dim); }
-}
-
-/* Rung in the chip's own accent - the ring for the theme you are on is drawn
-   in the colour that theme uses to say a thing is yours to deal with. */
-.s-theme[aria-pressed="true"] {
-  border-color: var(--wants);
-  box-shadow: inset 0 0 0 1px var(--wants);
-}
-
-/* Wants you, in flight, broken - in that order, which is the order they are
-   in everywhere else. Three dots is the smallest honest sample of a theme:
-   they are the colours the cockpit actually speaks in. */
-.s-theme-hues { display: flex; gap: 5px; }
-.s-theme-hues i { display: block; width: 9px; height: 9px; border-radius: 999px; }
-.s-theme-hues .hue-wants { background: var(--wants); }
-.s-theme-hues .hue-busy { background: var(--busy); }
-.s-theme-hues .hue-broken { background: var(--broken); }
-
-.s-theme-name {
-  font: 400 10px/1 var(--mono);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-.s-theme[aria-pressed="true"] .s-theme-name { color: var(--text); }
-
-/* ── Where the cockpit is pointed ───────────────────────────────────── */
-
-#s-server {
-  display: block;
-  margin: 2px 0 4px;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
-}
-#s-here code, #s-server .field-note code {
-  font: 400 12px/1.5 var(--mono);
-  color: var(--muted);
-}
-
-#s-known { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
-
-/* An address is a place to go, so it reads as a row you press rather than a
-   value in a field. */
-.s-address {
-  display: flex; align-items: baseline; gap: 10px;
-  text-decoration: none;
-  padding: 9px 12px;
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  color: var(--text);
-  font: 400 13px/1.3 var(--mono);
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 120ms var(--ease), background 120ms var(--ease), transform var(--duration-press) var(--ease-exit);
-}
-@media (hover: hover) {
-  .s-address:hover { border-color: var(--wants-dim); background: var(--hover); }
-}
-.s-address-note {
-  margin-left: auto;
-  font: 400 10px/1 var(--sans);
-  letter-spacing: 0.04em;
-  color: var(--faint);
-  white-space: nowrap;
-}
-
-#s-address-row { display: flex; gap: 8px; align-items: stretch; }
-#s-address-row #s-address { flex: 1; margin-bottom: 0; font-family: var(--mono); font-size: 13px; }
-#s-address-go {
-  flex: none;
-  display: flex;
-  align-items: center;
-  padding: 0 16px;
-  text-decoration: none;
-  background: var(--raised);
-  border: 1px solid var(--line-firm);
-  border-radius: 8px;
-  color: var(--text);
-  font: 500 13px/1 var(--sans);
-  cursor: pointer;
-  transition: border-color 120ms var(--ease), background 120ms var(--ease), transform var(--duration-press) var(--ease-exit);
-}
-@media (hover: hover) {
-  #s-address-go[href]:hover { border-color: var(--wants-dim); background: var(--hover); }
-}
-#s-address-go[aria-disabled="true"] { opacity: 0.4; cursor: default; }
-
-/* ── House rules ────────────────────────────────────────────────────── */
-
-/* What the specialist is actually told, in its own words rather than a
-   description of them. It is the only thing on the page that is not editable,
-   so it reads as output: sunk, monospace, no border to type into. */
-#s-preview {
-  margin: 2px 0 20px;
-  border-top: 1px solid var(--line);
-  padding-top: 14px;
-}
-#s-preview > summary {
-  cursor: pointer;
-  list-style: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-family: var(--mono);
-  font-size: 10px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--faint);
-  transition: color 120ms var(--ease), transform var(--duration-press) var(--ease-exit);
-}
-#s-preview > summary::-webkit-details-marker { display: none; }
-@media (hover: hover) {
-  #s-preview > summary:hover { color: var(--muted); }
-}
-#s-preview > summary::before {
-  content: "";
-  width: 0; height: 0;
-  border-left: 3.5px solid currentColor;
-  border-top: 3.5px solid transparent;
-  border-bottom: 3.5px solid transparent;
-  transition: transform 140ms var(--ease);
-  flex: none;
-}
-#s-preview[open] > summary::before { transform: rotate(90deg); }
-
-/* No cap and no scroller of its own. It is already inside one, and a 150px
-   window onto your own house rules is a box in a box - you scroll the sheet
-   to reach it and then scroll it to read it. It is as long as the rules you
-   wrote, and you opened it deliberately. */
-#s-framing {
-  margin: 11px 0 0;
-  padding: 12px 13px;
-  background: var(--sunk);
-  border-radius: 8px;
-  font: 400 12px/1.6 var(--mono);
-  color: var(--muted);
-  white-space: pre-wrap;
-  word-break: break-word;
-}
 
 /* An artifact is a page, not a paragraph. Nothing caps an entry now, so it
    already has the room. */
@@ -4386,61 +4170,6 @@ button.badge-clear { font: inherit; letter-spacing: inherit; }
     border-color: var(--wants-dim);
     background: var(--hover);
   }
-}
-
-/* ── What each kind of work runs on ─────────────────────────────────── */
-
-/* A row per role, in one column so the models line up and the odd one out is
-   visible without reading every line. */
-#s-role-list {
-  list-style: none;
-  margin: 8px 0 0;
-  padding: 0;
-  display: grid;
-  gap: 2px;
-}
-.s-role {
-  display: grid;
-  grid-template-columns: 108px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-  padding: 3px 0;
-}
-.s-role-name {
-  font: 400 11.5px/1.4 var(--mono);
-  letter-spacing: 0.03em;
-  color: var(--muted);
-}
-.s-role-model {
-  justify-self: start;
-  border: 1px solid var(--line-firm);
-  border-radius: 6px;
-  background: var(--sunk);
-  color: var(--text);
-  font: 400 12px/1.3 var(--sans);
-  padding: 4px 9px;
-  cursor: pointer;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-@media (hover: hover) {
-  .s-role-model:hover { border-color: var(--wants-dim); }
-}
-/* Marked where the developer has overridden the built-in, so "what have I
-   changed" is a glance rather than a comparison. */
-.s-role-model[data-chosen="true"] { border-color: var(--wants); color: var(--wants); }
-.s-role-reset {
-  border: 0;
-  background: none;
-  color: var(--faint);
-  font: 400 10.5px/1.4 var(--mono);
-  cursor: pointer;
-  padding: 2px 4px;
-}
-@media (hover: hover) {
-  .s-role-reset:hover { color: var(--text); }
 }
 
 /* ── Composer and Thread Attachments ────────────────────────────────── */
@@ -6001,4 +5730,261 @@ button.badge-clear { font: inherit; letter-spacing: inherit; }
 .station-output {
   margin: 0; padding: 10px 12px; max-height: 14em; overflow: auto; border-radius: 8px;
   background: var(--raised); color: var(--muted); font: 12.5px/1.5 var(--mono); white-space: pre-wrap;
+}
+
+/* ── Settings ───────────────────────────────────────────────────────── */
+
+/* A list of sections and the one that is open. The height is fixed so the
+   window does not jump as you move between a long section and a short one. */
+.settings {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  width: min(900px, 94vw);
+  height: min(660px, 88vh);
+  overflow: hidden;
+  font: 400 14px/1.5 var(--sans);
+}
+
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 24px 12px;
+  background: var(--sunk);
+  border-right: 1px solid var(--line);
+}
+.settings-nav h2 { margin: 0; padding: 0 12px; font: 650 20px/1.2 var(--sans); letter-spacing: -0.01em; }
+.settings-nav-group { margin: 22px 0 6px; padding: 0 12px; font-size: 12.5px; color: var(--muted); }
+.settings-nav-item {
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  font: 500 14px/1.4 var(--sans);
+  text-align: left;
+  cursor: pointer;
+  transition: background 120ms var(--ease);
+}
+.settings-nav-item[aria-current] { background: var(--raised); box-shadow: inset 0 0 0 1px var(--line-firm); }
+.settings-nav-item:focus-visible { outline-offset: -2px; }
+@media (hover: hover) { .settings-nav-item:not([aria-current]):hover { background: var(--hover); } }
+
+.settings-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.settings-section { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.settings-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 24px 32px 28px; }
+.settings-scroll > h3 { margin: 0 40px 14px 0; font: 650 20px/1.25 var(--sans); letter-spacing: -0.01em; }
+.settings-lead { margin: -10px 40px 20px 0; max-width: 60ch; text-wrap: pretty; color: var(--muted); }
+.settings-group { min-width: 0; margin: 0; padding: 0; border: 0; }
+
+#s-close {
+  position: absolute; top: 16px; right: 16px;
+  width: 34px; height: 34px;
+  border: 0; border-radius: 8px;
+  background: none; color: var(--muted);
+  font: 400 21px/1 var(--sans);
+  cursor: pointer;
+}
+@media (hover: hover) { #s-close:hover { color: var(--text); background: var(--hover); } }
+#s-back { display: none; }
+
+.settings-error { margin: 0; color: var(--broken); font-size: 13.5px; }
+.settings-main > .settings-error { padding: 14px 64px 14px 32px; border-bottom: 1px solid var(--line); }
+
+/* What a setting is called, what it does, and the control for it. */
+.setting-name { display: block; margin: 0; font: 600 14px/1.45 var(--sans); color: var(--text); }
+.setting-note { margin: 2px 0 0; max-width: 62ch; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.setting-note code { font: 400 12px/1.5 var(--mono); color: var(--text); overflow-wrap: anywhere; }
+.setting-row {
+  display: flex; align-items: center; gap: 24px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.setting-row > div { flex: 1; min-width: 0; }
+
+.setting-field {
+  display: block; width: 100%;
+  padding: 11px 13px;
+  border: 1px solid var(--line-firm); border-radius: 8px;
+  background: var(--bg); color: var(--text);
+  font: 400 14px/1.6 var(--sans);
+}
+.setting-field::placeholder { color: var(--faint); }
+.setting-field:focus { outline: none; border-color: var(--wants); box-shadow: 0 0 0 1px var(--wants); }
+textarea.setting-field { margin: 7px 0 18px; resize: vertical; }
+
+.setting-button {
+  flex: none;
+  padding: 7px 14px;
+  border: 1px solid var(--line-firm); border-radius: 8px;
+  background: var(--raised); color: var(--text);
+  font: 500 13.5px/1.35 var(--sans);
+  text-decoration: none;
+  cursor: pointer;
+  transition: border-color 120ms var(--ease), transform var(--duration-press) var(--ease-exit);
+}
+@media (hover: hover) { .setting-button:not(:disabled):not([aria-disabled="true"]):hover { border-color: var(--wants); } }
+.setting-button:disabled, .setting-button[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+
+.setting-switch {
+  appearance: none;
+  flex: none; position: relative;
+  width: 40px; height: 24px; margin: 0;
+  border: 1.5px solid var(--muted); border-radius: 12px;
+  background: none;
+  cursor: pointer;
+  transition: background 140ms var(--ease), border-color 140ms var(--ease);
+}
+.setting-switch::after {
+  content: "";
+  position: absolute; left: 3px; top: 3px;
+  width: 15px; height: 15px; border-radius: 50%;
+  background: var(--muted);
+  transition: transform 140ms var(--ease), background 140ms var(--ease);
+}
+.setting-switch:checked { background: var(--wants); border-color: var(--wants); }
+.setting-switch:checked::after { transform: translateX(16px); background: var(--on-accent); }
+.setting-switch:disabled { opacity: 0.5; cursor: default; }
+@media (prefers-reduced-motion: reduce) {
+  .setting-switch, .setting-switch::after { transition: none; }
+}
+
+/* House rules. The footer is only there while there is something to save. */
+.settings-foot {
+  display: flex; align-items: center; gap: 10px;
+  padding: 13px 32px;
+  border-top: 1px solid var(--line);
+  background: var(--raised);
+}
+.settings-foot p { flex: 1; margin: 0; }
+.settings-foot button {
+  padding: 9px 16px;
+  border: 1px solid var(--line-firm); border-radius: 8px;
+  background: none; color: var(--text);
+  font: 500 14px/1.2 var(--sans);
+  cursor: pointer;
+}
+.settings-foot #s-save { border-color: var(--wants); background: var(--wants); color: var(--on-accent); font-weight: 650; }
+.settings-foot button:disabled { opacity: 0.5; cursor: default; }
+
+#s-preview { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+#s-preview > summary { width: fit-content; font-weight: 500; cursor: pointer; }
+/* As long as the rules you wrote: a scroller inside a scroller is a box you
+   scroll to and then scroll again. */
+#s-framing {
+  margin: 11px 0 0; padding: 12px 13px;
+  border-radius: 8px;
+  background: var(--sunk); color: var(--muted);
+  font: 400 12px/1.6 var(--mono);
+  white-space: pre-wrap; word-break: break-word;
+}
+
+/* Models. One column of names, one of models, so the odd one out shows. */
+#s-role-list { list-style: none; margin: 0; padding: 0; }
+.s-role {
+  display: grid; grid-template-columns: 104px minmax(0, 1fr) auto auto;
+  align-items: center; gap: 4px 12px;
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+}
+.s-role-name { text-transform: capitalize; }
+.s-role-job { font-size: 13px; color: var(--muted); }
+.s-role-model { grid-column: 4; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-role-model[data-chosen="true"] { border-color: var(--wants); color: var(--wants); }
+.s-role-reset {
+  grid-column: 3; grid-row: 1;
+  padding: 6px; border: 0; background: none;
+  color: var(--muted); font: 400 13px/1.3 var(--sans);
+  cursor: pointer;
+}
+@media (hover: hover) { .s-role-reset:hover { color: var(--text); } }
+
+/* Connections. */
+#s-remote { margin-bottom: 18px; }
+.s-remote-buttons { margin: 10px 0; }
+#s-remote-machine-name { display: inline-block; width: auto; padding: 4px 8px; }
+#s-server { padding-top: 14px; border-top: 1px solid var(--line); }
+#s-known { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+/* An address is a place to go, so it reads as a row you press rather than a
+   value in a field. */
+.s-address {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--line-firm); border-radius: 8px;
+  color: var(--text); font: 400 13px/1.3 var(--mono);
+  text-decoration: none; overflow-wrap: anywhere;
+}
+@media (hover: hover) { .s-address:hover { border-color: var(--wants); } }
+.s-address-note { margin-left: auto; font: 400 12.5px/1.3 var(--sans); color: var(--muted); }
+#s-address-row { display: flex; gap: 8px; margin: 12px 0 6px; }
+#s-address-row #s-address { flex: 1; min-width: 0; }
+#s-address-go { display: flex; align-items: center; }
+
+/* Appearance. Each choice carries its own `data-theme`, so nothing below
+   picks a colour: it is a small piece of that theme, not a picture of it. */
+#s-theme-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 14px; }
+.s-theme {
+  padding: 0; overflow: hidden;
+  border: 1px solid var(--line-firm); border-radius: 10px;
+  background: var(--panel); color: var(--text);
+  text-align: left; cursor: pointer;
+}
+.s-theme[aria-pressed="true"] { border-color: var(--wants); box-shadow: 0 0 0 2px var(--wants); }
+@media (hover: hover) { .s-theme:hover { border-color: var(--wants); } }
+.s-theme-name { display: block; padding: 8px 12px 9px; font: 600 13.5px/1.3 var(--sans); }
+#s-theme-note { margin-top: 14px; }
+
+.theme-preview { display: grid; grid-template-columns: 34% 1fr; height: 92px; border-bottom: 1px solid var(--line); }
+.theme-preview span, .theme-preview i, .theme-preview b, .theme-preview em { display: block; }
+.theme-preview i { height: 4px; border-radius: 2px; background: var(--muted); }
+.theme-preview-roster { padding: 14px 10px; background: var(--panel); border-right: 1px solid var(--line); }
+.theme-preview-roster i { margin-bottom: 11px; opacity: 0.9; }
+.theme-preview-roster i:nth-child(even) { width: 70%; }
+.theme-preview-roster [data-hue="wants"] { background: var(--wants); }
+.theme-preview-roster [data-hue="busy"] { background: var(--busy); }
+.theme-preview-roster [data-hue="broken"] { background: var(--broken); }
+.theme-preview-stage {
+  padding: 12px 12px 0;
+  background:
+    var(--ground),
+    radial-gradient(circle at 0 0, var(--wash-1), transparent 70%),
+    radial-gradient(circle at 100% 100%, var(--wash-2), transparent 70%),
+    var(--bg);
+}
+.theme-preview-stage > b { width: 62%; height: 6px; border-radius: 3px; background: var(--text); }
+.theme-preview-stage > i { width: 80%; margin-top: 8px; opacity: 0.5; }
+.theme-preview-ask { margin-top: 8px; padding: 7px; border: 1px solid var(--line-firm); border-radius: 4px; background: var(--raised); }
+.theme-preview-ask em { width: 24px; height: 8px; margin-top: 6px; border-radius: 2px; background: var(--wants); }
+
+/* Hidden projects. */
+#s-hidden-list { list-style: none; margin: 0; padding: 0; }
+#s-hidden-list li { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); }
+.s-hidden-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A phone has room for the list or a section, never both. */
+@media (max-width: 720px) {
+  .settings { display: block; width: 100%; height: 92dvh; max-height: 92dvh; }
+  .settings-nav, .settings-main { height: 100%; }
+  .settings[data-listing="true"] .settings-main,
+  .settings[data-listing="false"] .settings-nav { display: none; }
+  .settings-nav { padding: 24px 8px; border: 0; background: none; }
+  .settings-nav h2 { font-size: 24px; }
+  .settings-nav-item { padding: 13px 12px; font-size: 16px; }
+  .settings-nav-item[aria-current] { background: none; box-shadow: none; }
+  #s-back {
+    display: flex; align-items: center; gap: 6px; align-self: flex-start;
+    min-height: 44px; margin: 10px 0 0 12px; padding: 0 8px;
+    border: 0; background: none; color: var(--wants);
+    font: 500 15px/1 var(--sans); cursor: pointer;
+  }
+  .settings-scroll { padding: 12px 20px 28px; }
+  .settings-main > .settings-error, .settings-foot { padding-left: 20px; padding-right: 20px; }
+  .s-role { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .s-role-model { grid-column: 3; grid-row: 1 / span 2; }
+  .s-role-reset { grid-column: 2; grid-row: 1 / span 2; }
+  .s-role-job { grid-column: 1; }
+  #s-theme-list { grid-template-columns: 1fr 1fr; }
+  /* Below 16px, iOS zooms the page when a field is focused. */
+  .setting-field { font-size: 16px; }
 }
