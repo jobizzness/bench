@@ -2,6 +2,7 @@
  * @vitest-environment jsdom
  * @vitest-environment-options { "url": "http://localhost/?token=t" }
  */
+import { act } from "react";
 import { describe, it, expect, afterEach } from "vitest";
 import { bootCockpit, row, type Cockpit } from "./helpers/cockpit.js";
 import { waitFor } from "./helpers/wait-for.js";
@@ -101,7 +102,6 @@ describe("the house rules page", () => {
     await waitFor(() => box?.checked === true || null, "the checkbox");
 
     await ui.click(box);
-    await ui.click(ui.$("#s-save"));
 
     expect(saved()!.body.headroom).toBe(false);
   });
@@ -112,7 +112,6 @@ describe("the house rules page", () => {
     expect(box.checked).toBe(false);
 
     await ui.click(box);
-    await ui.click(ui.$("#s-save"));
 
     expect(saved()!.body.showOpenRouter).toBe(true);
   });
@@ -122,7 +121,6 @@ describe("the house rules page", () => {
     const box = ui.$<HTMLInputElement>("#s-peer-messages")!;
     expect(box.checked).toBe(false);
     await ui.click(box);
-    await ui.click(ui.$("#s-save"));
     expect(saved()!.body.peerMessages).toBe(true);
   });
 
@@ -139,7 +137,7 @@ describe("the house rules page", () => {
 
   it("keeps what was saved when it is reopened", async () => {
     await open({ codingStyle: "terse", workflowRules: "" });
-    await ui.click(ui.$("#s-cancel"));
+    await ui.click(ui.$("#s-close"));
     await ui.click(ui.$("#open-settings"));
 
     await waitFor(() => ui.$<HTMLTextAreaElement>("#s-style")?.value === "terse" || null, "the reload");
@@ -183,8 +181,8 @@ describe("what each kind of work runs on", () => {
   it("saves only what was changed, not a copy of the whole table", async () => {
     // A table copied into the file is a table that stops following the
     // built-in one the first time a model is renamed.
-    await open({ roleModels: { researcher: "haiku" } });
-    await ui.click(ui.$("#s-save"));
+    await open({ roleModels: { researcher: "haiku", planner: "sonnet" } });
+    await ui.click(ui.$('.s-role[data-role="planner"] .s-role-reset'));
 
     expect(saved()!.body.roleModels).toEqual({ researcher: "haiku" });
   });
@@ -226,12 +224,11 @@ describe("picking a model in Settings", () => {
     expect(shown("researcher")).toBe("Haiku 4.5");
   });
 
-  it("saves it with the rest of the rules", async () => {
+  it("saves it as soon as it is picked", async () => {
     await open();
     await ui.click(ui.$('.s-role[data-role="researcher"] .s-role-model'));
     await waitFor(() => ui.$("#s-role-dialog-search"), "the picker");
     await ui.click(ui.$("#s-role-dialog .model-option[data-model='haiku']"));
-    await ui.click(ui.$("#s-save"));
 
     expect(saved()!.body.roleModels).toEqual({ researcher: "haiku" });
   });
@@ -267,5 +264,128 @@ describe("picking a model in Settings", () => {
 
     expect(shown("reviewer")).toBe("Opus 5.6");
     expect(shown("researcher")).toBe("Sonnet 5.6");
+  });
+});
+
+describe("moving around the settings window", () => {
+  const shownSection = () =>
+    ui.$$(".settings-section").filter((el) => !el.hidden).map((el) => el.dataset.section);
+  const go = (id: string) => ui.click(ui.$(`.settings-nav-item[data-section="${id}"]`));
+
+  it("shows one section at a time, starting with house rules", async () => {
+    await open();
+    expect(shownSection()).toEqual(["rules"]);
+
+    await go("models");
+
+    expect(shownSection()).toEqual(["models"]);
+    expect(ui.$('.settings-nav-item[aria-current="page"]')!.dataset.section).toBe("models");
+  });
+
+  it("has a page behind every name in the list", async () => {
+    await open();
+    expect(ui.$$(".settings-nav-item")).toHaveLength(6);
+    for (const item of ui.$$(".settings-nav-item")) {
+      await ui.click(item);
+      expect(shownSection()).toEqual([item.dataset.section]);
+    }
+  });
+
+  it("stays open when the model picker on top of it closes", async () => {
+    await open();
+    await go("models");
+    await act(async () => {
+      ui.$("#s-role-dialog")!.dispatchEvent(new Event("close"));
+    });
+
+    expect(ui.$<HTMLDialogElement>("#settings-dialog")!.open).toBe(true);
+  });
+
+  it("goes back to the list, which is all a phone shows at first", async () => {
+    await open();
+    const listing = () => ui.$("#settings-dialog")!.dataset.listing;
+    expect(listing()).toBe("true");
+
+    await go("models");
+    expect(listing()).toBe("false");
+
+    await ui.click(ui.$("#s-back"));
+    expect(listing()).toBe("true");
+  });
+});
+
+describe("what is saved, and when", () => {
+  /** Answers `/api/settings` differently for as long as `work` runs. */
+  const withSettingsReply = async (
+    method: "GET" | "POST", reply: () => Response, work: () => Promise<unknown>,
+  ) => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (url: RequestInfo | URL, init?: RequestInit) =>
+      String(url).includes("/api/settings") && (init?.method ?? "GET") === method
+        ? reply()
+        : real(url, init)) as typeof fetch;
+    try { await work(); } finally { globalThis.fetch = real; }
+  };
+
+  it("offers Save only while the rules differ from what is saved", async () => {
+    await open({ codingStyle: "terse" });
+    expect(ui.$("#s-save")).toBeNull();
+
+    await ui.type(ui.$("#s-style"), "chatty");
+    expect(ui.$("#s-save")).not.toBeNull();
+
+    await ui.click(ui.$("#s-discard"));
+    expect(ui.$<HTMLTextAreaElement>("#s-style")!.value).toBe("terse");
+    expect(ui.$("#s-save")).toBeNull();
+  });
+
+  it("does not send half-written rules along with a switch", async () => {
+    await open({ codingStyle: "terse" });
+    await ui.type(ui.$("#s-style"), "half a ru");
+    await ui.click(ui.$("#s-peer-messages"));
+
+    expect(saved()!.body).toMatchObject({ codingStyle: "terse", peerMessages: true });
+    expect(ui.$<HTMLTextAreaElement>("#s-style")!.value).toBe("half a ru");
+  });
+
+  it("builds a second change on the first", async () => {
+    await open();
+    await ui.click(ui.$("#s-peer-messages"));
+    await ui.click(ui.$("#s-open-router"));
+
+    const all = ui.sent.filter((s) => s.url.endsWith("/api/settings"));
+    expect(all.at(-1)!.body).toMatchObject({ peerMessages: true, showOpenRouter: true });
+  });
+
+  it("keeps unsaved rules when the window is closed", async () => {
+    await open({ codingStyle: "terse" });
+    await ui.type(ui.$("#s-style"), "a long thought");
+    await ui.click(ui.$("#s-close"));
+    await ui.click(ui.$("#open-settings"));
+
+    await waitFor(() => ui.$("#s-save"), "the unsaved rules");
+    expect(ui.$<HTMLTextAreaElement>("#s-style")!.value).toBe("a long thought");
+  });
+
+  it("puts a refused change back and says why", async () => {
+    await open();
+    await withSettingsReply("POST", () => new Response('{"error":"no room"}', { status: 400 }), async () => {
+      await ui.click(ui.$("#s-peer-messages"));
+      await waitFor(() => ui.$("#s-error"), "the refusal");
+    });
+
+    expect(ui.$("#s-error")!.textContent).toBe("no room");
+    expect(ui.$<HTMLInputElement>("#s-peer-messages")!.checked).toBe(false);
+  });
+
+  it("cannot save over settings it failed to read", async () => {
+    ui = await bootCockpit({ rows: [row()], settings: { codingStyle: "terse", workflowRules: "" } });
+    await withSettingsReply("GET", () => new Response("{}", { status: 500 }), async () => {
+      await ui.click(ui.$("#open-settings"));
+      await waitFor(() => ui.$("#s-error"), "the failure");
+    });
+
+    expect(ui.$<HTMLTextAreaElement>("#s-style")!.disabled).toBe(true);
+    expect(ui.$("#s-peer-messages")!.closest("fieldset")!.disabled).toBe(true);
   });
 });

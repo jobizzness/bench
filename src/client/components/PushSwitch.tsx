@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { disablePush, enablePush, pushState, type PushState } from "../push.js";
+import { SettingSwitch } from "./SettingSwitch.js";
 
 const NOTE: Record<PushState, string> = {
   on: "This device is told when a shared specialist finishes a turn, crashes, or is waiting for you to dispatch it - unless it already has that tab open.",
@@ -33,19 +34,14 @@ export function PushSwitch({ open }: { open: boolean }) {
   };
 
   return (
-    <section id="s-push">
-      <h3>Notifications</h3>
-      <div className="check">
-        <input
-          type="checkbox" id="s-push-on"
-          checked={state === "on"}
-          disabled={busy || state === "unsupported" || state === "signed-out" || state === "denied"}
-          onChange={() => { void toggle(); }}
-        />
-        <label htmlFor="s-push-on">Notify me on this device</label>
-      </div>
-      <p className="field-note" id="s-push-note">{NOTE[state]}</p>
-      {error && <p className="error">Couldn't switch notifications: {error}</p>}
-    </section>
+    <div id="s-push">
+      <SettingSwitch
+        id="s-push-on" label="Notify me on this device" note={NOTE[state]}
+        on={state === "on"}
+        disabled={busy || state === "unsupported" || state === "signed-out" || state === "denied"}
+        onChange={() => { void toggle(); }}
+      />
+      {error && <p className="settings-error" role="alert">Couldn't switch notifications: {error}</p>}
+    </div>
   );
 }

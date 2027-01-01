@@ -543,7 +543,7 @@ export function ModelDialog({
   return (
     <dialog
       id={id}
-      className="sheet"
+      className="sheet model-dialog"
       ref={ref}
       onClose={onClose}
       // `event.target === ref.current` is also what a click reports for any

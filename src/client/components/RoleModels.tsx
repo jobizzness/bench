@@ -4,6 +4,16 @@ import { ROLE_MODELS } from "../../shared/role-models.js";
 import { ROLES, type Role } from "../../shared/roles.js";
 import { ModelDialog } from "./ModelDialog.js";
 
+/** Shorter than `ROLE_NOTE`, which is written for someone choosing one. */
+const JOB: Record<Role, string> = {
+  specialist: "Owns a job from start to finish",
+  planner: "Writes the plan, not the code",
+  implementer: "Builds from a ticket",
+  reviewer: "Reads a change and says what is wrong",
+  researcher: "Answers a question about the code",
+  assessor: "Judges the product as the business would",
+};
+
 /**
  * What each kind of work runs on.
  *
@@ -32,21 +42,16 @@ export function RoleModels({ chosen = {}, onChange }: {
 
   return (
     <section id="s-roles">
-      <label>Model per role</label>
-      <p className="field-note" id="s-roles-note">
-        What a new specialist starts on, by what it is for. Still changeable
-        when you make one.
-      </p>
-
       <ul id="s-role-list">
         {ROLES.map((role) => {
           const model = chosen[role] ?? ROLE_MODELS[role].preferred;
           return (
             <li className="s-role" key={role} data-role={role}>
-              <span className="s-role-name">{role}</span>
+              <span className="s-role-name setting-name">{role}</span>
+              <span className="s-role-job">{JOB[role]}</span>
               <button
                 type="button"
-                className="s-role-model"
+                className="s-role-model setting-button"
                 data-model={model}
                 data-chosen={chosen[role] !== undefined}
                 onClick={() => setEditing(role)}

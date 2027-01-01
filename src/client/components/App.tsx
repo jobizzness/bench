@@ -619,8 +619,8 @@ export function App() {
               id="open-settings"
               type="button"
               title={hiddenProjects.size > 0
-                ? `House rules, and ${hiddenProjects.size} hidden project${hiddenProjects.size === 1 ? "" : "s"}`
-                : "House rules — how you want work done"}
+                ? `Settings, and ${hiddenProjects.size} hidden project${hiddenProjects.size === 1 ? "" : "s"}`
+                : "House rules, models, connections and appearance"}
               onClick={() => setSettingsOpen(true)}
             >
               <Gear />
